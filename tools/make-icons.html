@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<title>Иконки</title>
+<style>
+  body { background: #1c1d20; color: #e8eef5; font-family: sans-serif; padding: 24px; }
+  canvas { display: block; margin: 12px 0; border-radius: 24px; }
+  button { font-size: 16px; padding: 10px 16px; cursor: pointer; }
+</style>
+</head>
+<body>
+<h3>Иконка игры</h3>
+<canvas id="preview" width="192" height="192"></canvas>
+<button id="go">Скачать все три файла</button>
+
+<script>
+  // Золотой ромб на тёмном фоне. Символ лежит в центре (внутри 80% площади),
+  // поэтому иконка не обрежется на телефонах с круглыми и скруглёнными масками.
+  function draw(size) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const c = size / 2;
+
+    ctx.fillStyle = '#0a0c10';
+    ctx.fillRect(0, 0, size, size);
+
+    const glow = ctx.createRadialGradient(c, c, 0, c, c, size * 0.42);
+    glow.addColorStop(0, 'rgba(212, 175, 58, 0.35)');
+    glow.addColorStop(1, 'rgba(212, 175, 58, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+
+    function diamond(r) {
+      ctx.beginPath();
+      ctx.moveTo(c, c - r);
+      ctx.lineTo(c + r, c);
+      ctx.lineTo(c, c + r);
+      ctx.lineTo(c - r, c);
+      ctx.closePath();
+    }
+
+    diamond(size * 0.27);
+    ctx.lineWidth = size * 0.03;
+    ctx.strokeStyle = '#d4af3a';
+    ctx.stroke();
+
+    diamond(size * 0.15);
+    const fill = ctx.createLinearGradient(c - size * 0.15, c - size * 0.15, c + size * 0.15, c + size * 0.15);
+    fill.addColorStop(0, '#f0d878');
+    fill.addColorStop(1, '#b8902a');
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    return canvas;
+  }
+
+  document.getElementById('preview').getContext('2d').drawImage(draw(192), 0, 0);
+
+  const files = [
+    ['icon-192.png', 192],
+    ['icon-512.png', 512],
+    ['apple-touch-icon.png', 180],
+  ];
+
+  document.getElementById('go').addEventListener('click', () => {
+    files.forEach(([name, size], i) => {
+      setTimeout(() => {
+        draw(size).toBlob((blob) => {
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = name;
+          link.click();
+        }, 'image/png');
+      }, i * 400);
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,280 @@
+import * as THREE from 'three';
+import { createPost, GLOW_LAYER } from './post';
+
+const GOLD = '#d4af3a';
+const FONT_FAMILY = '"UnifrakturMaguntia", Georgia, serif';
+
+const POP_MS = 120;
+const POP_SCALE = 0.08;
+
+const FLOAT_MS = 700;
+const FLOAT_RISE_PX = 90;
+const FLOAT_POOL = 10;
+const CRIT_FLOAT_SCALE = 1.5;
+
+// Искры: потолок из спецификации, 40 на мобиле и 60 на десктопе, жизнь 700 мс
+const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches;
+const PARTICLE_MAX = IS_MOBILE ? 40 : 60;
+const PARTICLE_LIFE_MS = 700;
+const SPARKS_PER_TAP = 5;
+const SPARKS_PER_CRIT = 10;
+const SPARK_SIZE_PX = 9;
+const SPARK_SPEED_MIN = 110;
+const SPARK_SPEED_MAX = 260;
+const GRAVITY = 420;
+
+// Shake при крите: сдвиг 3-6 px, возврат за 120 мс
+const SHAKE_MIN_PX = 3;
+const SHAKE_MAX_PX = 6;
+const SHAKE_MS = 120;
+
+interface Floater {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  bornAt: number; // -1 = свободен
+  startY: number;
+}
+
+interface Particle {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  bornAt: number; // -1 = свободна
+  x0: number;
+  y0: number;
+  vx: number;
+  vy: number;
+}
+
+// Текст рисуется на обычном 2D-канвасе и становится текстурой
+function createTextTexture(width: number, height: number, fontSize: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return {
+    texture,
+    set(text: string): void {
+      ctx.clearRect(0, 0, width, height);
+      let size = fontSize;
+      ctx.font = `${size}px ${FONT_FAMILY}`;
+      while (ctx.measureText(text).width > width * 0.94 && size > 20) {
+        size -= 8;
+        ctx.font = `${size}px ${FONT_FAMILY}`;
+      }
+      ctx.fillStyle = GOLD;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, width / 2, height / 2);
+      texture.needsUpdate = true;
+    },
+  };
+}
+
+// Мягкое светящееся пятнышко для искр
+function createSparkTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gradient.addColorStop(0, 'rgba(255,255,255,1)');
+  gradient.addColorStop(0.4, 'rgba(255,255,255,0.5)');
+  gradient.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 64, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+export function createScene() {
+  const renderer = new THREE.WebGLRenderer({ antialias: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0c10);
+
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 1;
+
+  const post = createPost(renderer);
+
+  // Всё содержимое лежит в root: его сдвигает shake, фон остаётся на месте
+  const root = new THREE.Group();
+  scene.add(root);
+
+  let w = 0;
+  let h = 0;
+  let baseW = 0;
+  let popStart = -1e9;
+  let shakeStart = -1e9;
+  let shakeX = 0;
+  let shakeY = 0;
+
+  // Главное число
+  const numberText = createTextTexture(1024, 256, 160);
+  const numberMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: numberText.texture, transparent: true })
+  );
+  root.add(numberMesh);
+
+  // Всплывающие "+1" и "+5": наборы спрайтов создаются один раз и переиспользуются
+  const floatText = createTextTexture(256, 128, 90);
+  const critFloatText = createTextTexture(256, 128, 90);
+  const floatGeometry = new THREE.PlaneGeometry(1, 1);
+  const floaters: Floater[] = [];
+  for (let i = 0; i < FLOAT_POOL; i++) {
+    const material = new THREE.MeshBasicMaterial({
+      map: floatText.texture,
+      transparent: true,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(floatGeometry, material);
+    mesh.scale.set(128, 64, 1);
+    mesh.position.z = 0.1;
+    mesh.visible = false;
+    root.add(mesh);
+    floaters.push({ mesh, material, bornAt: -1, startY: 0 });
+  }
+
+  // Искры: тоже пул, новые объекты в игре не создаются
+  const sparkTexture = createSparkTexture();
+  const sparkGeometry = new THREE.PlaneGeometry(1, 1);
+  const particles: Particle[] = [];
+  for (let i = 0; i < PARTICLE_MAX; i++) {
+    const material = new THREE.MeshBasicMaterial({
+      map: sparkTexture,
+      color: GOLD,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(sparkGeometry, material);
+    mesh.position.z = 0.2;
+    mesh.visible = false;
+    root.add(mesh);
+    particles.push({ mesh, material, bornAt: -1, x0: 0, y0: 0, vx: 0, vy: 0 });
+  }
+  
+  // Всё золотое (число, "+1", искры) переезжает в glow-слой: только оно светится
+    root.traverse((object) => object.layers.set(GLOW_LAYER));
+  // px, py: точка вылета в координатах сцены
+  function emitSparks(px: number, py: number, count: number, now: number): void {
+    let emitted = 0;
+    for (const p of particles) {
+      if (emitted >= count) break;
+      if (p.bornAt >= 0) continue; // занята, ищем свободную
+      const angle = Math.PI / 9 + Math.random() * ((Math.PI * 7) / 9); // веер вверх
+      const speed = SPARK_SPEED_MIN + Math.random() * (SPARK_SPEED_MAX - SPARK_SPEED_MIN);
+      p.bornAt = now;
+      p.x0 = px;
+      p.y0 = py;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = Math.sin(angle) * speed;
+      p.material.opacity = 1;
+      p.mesh.visible = true;
+      emitted++;
+    }
+  }
+
+  // x, y: координаты тапа в пикселях экрана
+  function tapFeedback(x: number, y: number, crit = false): void {
+    const now = performance.now();
+    popStart = now;
+
+    const floater = floaters.find((item) => item.bornAt < 0);
+    if (floater) {
+      const k = crit ? CRIT_FLOAT_SCALE : 1;
+      floater.bornAt = now;
+      floater.startY = h / 2 - y + 40;
+      floater.material.map = crit ? critFloatText.texture : floatText.texture;
+      floater.material.opacity = 1;
+      floater.mesh.scale.set(128 * k, 64 * k, 1);
+      floater.mesh.position.x = x - w / 2;
+      floater.mesh.position.y = floater.startY;
+      floater.mesh.visible = true;
+    }
+
+    emitSparks(x - w / 2, h / 2 - y, crit ? SPARKS_PER_CRIT : SPARKS_PER_TAP, now);
+
+    if (crit) {
+      const amplitude = SHAKE_MIN_PX + Math.random() * (SHAKE_MAX_PX - SHAKE_MIN_PX);
+      const angle = Math.random() * Math.PI * 2;
+      shakeX = Math.cos(angle) * amplitude;
+      shakeY = Math.sin(angle) * amplitude;
+      shakeStart = now;
+    }
+  }
+
+  function resize(): void {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    renderer.setSize(w, h);
+    post.setSize(w, h);
+    camera.left = -w / 2;
+    camera.right = w / 2;
+    camera.top = h / 2;
+    camera.bottom = -h / 2;
+    camera.updateProjectionMatrix();
+    baseW = Math.min(w * 0.9, 600);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function render(): void {
+    const now = performance.now();
+
+    // Пульс числа
+    const popT = Math.min((now - popStart) / POP_MS, 1);
+    const pop = 1 + POP_SCALE * (1 - popT) * (1 - popT);
+    numberMesh.scale.set(baseW * pop, (baseW / 4) * pop, 1);
+
+    // Shake: сдвиг root сразу на полную величину, возврат по easeOutQuad
+    const shakeT = Math.min((now - shakeStart) / SHAKE_MS, 1);
+    const shakeLeft = 1 - shakeT * (2 - shakeT);
+    root.position.set(shakeX * shakeLeft, shakeY * shakeLeft, 0);
+
+    for (const floater of floaters) {
+      if (floater.bornAt < 0) continue;
+      const t = (now - floater.bornAt) / FLOAT_MS;
+      if (t >= 1) {
+        floater.bornAt = -1;
+        floater.mesh.visible = false;
+        continue;
+      }
+      floater.mesh.position.y = floater.startY + FLOAT_RISE_PX * t;
+      floater.material.opacity = 1 - t;
+    }
+
+    for (const p of particles) {
+      if (p.bornAt < 0) continue;
+      const t = (now - p.bornAt) / PARTICLE_LIFE_MS;
+      if (t >= 1) {
+        p.bornAt = -1;
+        p.mesh.visible = false;
+        continue;
+      }
+      const sec = (now - p.bornAt) / 1000;
+      p.mesh.position.x = p.x0 + p.vx * sec;
+      p.mesh.position.y = p.y0 + p.vy * sec - 0.5 * GRAVITY * sec * sec;
+      const size = SPARK_SIZE_PX * (1 - 0.6 * t);
+      p.mesh.scale.set(size, size, 1);
+      p.material.opacity = 1 - t;
+    }
+
+    post.render(scene, camera, now);
+  }
+
+  return {
+    canvas: renderer.domElement,
+    setNumber: numberText.set,
+    setFloatText: floatText.set,
+    setCritFloatText: critFloatText.set,
+    tapFeedback,
+    render,
+  };
+}

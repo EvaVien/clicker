@@ -1,0 +1,75 @@
+#gen-list {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* высоту выставляет JS по visualViewport */
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 10px calc(16px + env(safe-area-inset-bottom));
+  background: rgba(10, 12, 16, 0.92);
+  border-top: 1px solid rgba(212, 175, 58, 0.3);
+  color: #e8eef5;
+  font-family: Georgia, serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gen-income {
+  position: sticky;
+  top: 0;
+  padding: 10px 2px 8px;
+  background: rgba(10, 12, 16, 0.97);
+  color: #d4af3a;
+  font-size: 15px;
+}
+
+.gen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  background: rgba(232, 238, 245, 0.04);
+  border: 1px solid rgba(212, 175, 58, 0.45);
+  border-radius: 6px;
+  color: #e8eef5;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.gen:active:not(.locked) {
+  background: rgba(212, 175, 58, 0.14);
+}
+
+.gen.locked {
+  opacity: 0.45;
+  border-color: rgba(212, 175, 58, 0.15);
+}
+
+.gen-name {
+  display: block;
+  color: #d4af3a;
+  font-size: 17px;
+}
+
+.gen-info {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+.gen-price {
+  color: #d4af3a;
+  font-size: 17px;
+  white-space: nowrap;
+}
