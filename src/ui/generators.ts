@@ -4,6 +4,9 @@ import {
   GENERATORS,
   type GeneratorDef,
   price,
+  bulkPrice,
+  purchaseCount,
+  getBuyMode,
   incomePerSec,
   unitIncome,
   milestoneInfo,
@@ -11,7 +14,15 @@ import {
 } from '../game/generators';
 import { pendingEssence, nextEssenceAt, prestigeMultiplier } from '../game/prestige';
 import { formatNumber, formatRate } from '../game/format';
-import { runeSvg, SOUND_ON_SVG, SOUND_OFF_SVG } from './icons';
+import { runeSvg, SOUND_ON_SVG, SOUND_OFF_SVG, GEAR_SVG } from './icons';
+
+interface Handlers {
+  onBuy: (id: string) => boolean; // true, если покупка состоялась
+  onToggleSound: () => void;
+  onAscend: () => void;
+  onOpenSettings: () => void;
+  onCycleBuyMode: () => void;
+}
 
 interface RowParts {
   button: HTMLButtonElement;
@@ -56,15 +67,19 @@ function buildRow(iconId: string, className: string): RowParts {
   return { button, name, info, cost, barFill };
 }
 
-export function createGeneratorList(
-  onBuy: (id: string) => boolean,
-  onToggleSound: () => void,
-  onAscend: () => void
-) {
+function iconButton(className: string, label: string): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.setAttribute('aria-label', label);
+  return button;
+}
+
+export function createGeneratorList(handlers: Handlers) {
   const root = document.createElement('div');
   root.id = 'gen-list';
 
-  // Шапка: доход слева, кнопка звука справа
+  // Шапка: доход слева, справа выбор количества, настройки и звук
   const header = document.createElement('div');
   header.className = 'gen-header';
   const incomeBox = span('gen-income-box');
@@ -72,11 +87,14 @@ export function createGeneratorList(
   incomeLabel.textContent = 'Доход';
   const income = span('gen-income');
   incomeBox.append(incomeLabel, income);
-  const sound = document.createElement('button');
-  sound.type = 'button';
-  sound.className = 'gen-sound';
-  sound.setAttribute('aria-label', 'Звук');
-  header.append(incomeBox, sound);
+
+  const buyButton = iconButton('gen-buy', 'Сколько штук покупать за раз');
+  const gear = iconButton('gen-gear', 'Настройки');
+  gear.innerHTML = GEAR_SVG;
+  const sound = iconButton('gen-sound', 'Звук');
+  const actions = span('gen-actions');
+  actions.append(buyButton, gear, sound);
+  header.append(incomeBox, actions);
   root.appendChild(header);
 
   const prestige = buildRow('prestige', 'gen prestige locked');
@@ -105,17 +123,25 @@ export function createGeneratorList(
   root.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     if (target.closest('button.gen-sound')) {
-      onToggleSound();
+      handlers.onToggleSound();
+      return;
+    }
+    if (target.closest('button.gen-gear')) {
+      handlers.onOpenSettings();
+      return;
+    }
+    if (target.closest('button.gen-buy')) {
+      handlers.onCycleBuyMode();
       return;
     }
     const button = target.closest<HTMLButtonElement>('button.gen');
     if (!button) return;
     if (button.dataset.action === 'ascend') {
-      if (!button.classList.contains('locked')) onAscend();
+      if (!button.classList.contains('locked')) handlers.onAscend();
       return;
     }
     if (button.dataset.id && !button.classList.contains('teaser')) {
-      if (onBuy(button.dataset.id)) flash(button);
+      if (handlers.onBuy(button.dataset.id)) flash(button);
     }
   });
   root.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -168,7 +194,9 @@ export function createGeneratorList(
   }
 
   function update(state: GameState): void {
+    const mode = getBuyMode(state);
     setText(income, formatRate(incomePerSec(state)) + '/с');
+    setText(buyButton, mode === 'max' ? 'Макс' : '×' + mode);
     setSoundIcon(state.settings.muted === true);
     updatePrestige(state);
 
@@ -176,7 +204,6 @@ export function createGeneratorList(
     for (const row of rows) {
       const id = row.def.id;
       const owned = state.generators[id] ?? 0;
-      const cost = price(id, owned);
 
       if (!isRevealed(state, id)) {
         // Не открыто: показываем только одну строку-загадку, остальные скрыты
@@ -189,10 +216,12 @@ export function createGeneratorList(
         row.button.classList.add('teaser', 'locked');
         setText(row.name, '???');
         setText(row.info, 'Ещё не открыто');
-        setText(row.cost, formatNumber(cost));
+        setText(row.cost, formatNumber(price(id, owned)));
         continue;
       }
 
+      const count = purchaseCount(state, id, mode);
+      const cost = bulkPrice(id, owned, count);
       const milestone = milestoneInfo(owned);
       row.button.hidden = false;
       row.button.classList.remove('teaser');
@@ -201,7 +230,8 @@ export function createGeneratorList(
       setText(
         row.info,
         owned + ' шт. · +' + formatRate(unitIncome(id, owned)) + '/с' +
-          (milestone.multiplier > 1 ? ' · ×' + milestone.multiplier : '')
+          (milestone.multiplier > 1 ? ' · ×' + milestone.multiplier : '') +
+          (mode !== 1 ? ' · купить ' + count : '')
       );
       setText(row.cost, formatNumber(cost));
       setBar(row.barFill, milestone.fraction);

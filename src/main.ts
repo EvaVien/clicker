@@ -1,14 +1,15 @@
+import './style.css';
 import '@fontsource/unifrakturmaguntia/400.css';
 import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/600.css';
-import './style.css';
 import { createScene } from './render/scene';
 import { bindInput } from './render/input';
 import { playTap, setMuted } from './audio/synth';
 import { createGeneratorList } from './ui/generators';
+import { createSettings } from './ui/settings';
 import { load, save } from './save/save';
 import { tick, tap } from './game/tick';
-import { buy } from './game/generators';
+import { buyMany, getBuyMode, nextBuyMode } from './game/generators';
 import { ascend, pendingEssence } from './game/prestige';
 import { formatNumber } from './game/format';
 import { TAP_GOLD, CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
@@ -31,22 +32,43 @@ function updateNumber(): void {
   }
 }
 
-const list = createGeneratorList(
-    (id) => {
-    const next = buy(state, id);
-    const bought = next !== state; // buy возвращает то же состояние, если золота не хватило
+function toggleSound(): void {
+  const muted = state.settings.muted !== true;
+  state = { ...state, settings: { ...state.settings, muted } };
+  setMuted(muted);
+  save(state); // настройка редкая, поэтому сохраняем сразу
+  list.update(state);
+}
+
+function cycleBuyMode(): void {
+  const buyMode = nextBuyMode(getBuyMode(state));
+  state = { ...state, settings: { ...state.settings, buyMode } };
+  save(state);
+  list.update(state);
+}
+
+const settings = createSettings({
+  getState: () => state,
+  onToggleSound: toggleSound,
+  onImport: (imported) => {
+    state = tick(imported, Date.now()); // как при загрузке: доход за время, прошедшее с сохранения
+    setMuted(state.settings.muted === true);
+    shown = ''; // перерисовать главное число
+    save(state);
+    list.update(state);
+  },
+});
+
+const list = createGeneratorList({
+  onBuy: (id) => {
+    const next = buyMany(state, id, getBuyMode(state));
+    const bought = next !== state; // buyMany возвращает то же состояние, если золота не хватило
     state = next;
     list.update(state);
     return bought;
   },
-  () => {
-    const muted = state.settings.muted !== true;
-    state = { ...state, settings: { ...state.settings, muted } };
-    setMuted(muted);
-    save(state); // настройка редкая, поэтому сохраняем сразу
-    list.update(state);
-  },
-  () => {
+  onToggleSound: toggleSound,
+  onAscend: () => {
     const gain = pendingEssence(state);
     if (gain < 1) return;
     const ok = window.confirm(
@@ -59,8 +81,10 @@ const list = createGeneratorList(
     state = ascend(state, Date.now());
     save(state); // вознесение редкое и важное, поэтому сохраняем сразу
     list.update(state);
-  }
-);
+  },
+  onOpenSettings: () => settings.open(),
+  onCycleBuyMode: cycleBuyMode,
+});
 list.update(state);
 
 scene.setFloatText('+' + TAP_GOLD);
@@ -86,7 +110,6 @@ function frame(): void {
   requestAnimationFrame(frame);
 }
 frame();
-
 
 // Готический шрифт подгружается лениво, после первого кадра.
 // До этого цифры рисуются запасным шрифтом, потом число перерисовывается новым.

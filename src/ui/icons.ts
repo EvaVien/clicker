@@ -34,3 +34,8 @@ export const SOUND_ON_SVG =
 export const SOUND_OFF_SVG =
   `${SVG_OPEN.replace('<svg ', '<svg width="20" height="20" ')}${SPEAKER}` +
   '<path d="M17 9.5l4 5M21 9.5l-4 5"/></svg>';
+
+
+export const GEAR_SVG =
+  `${SVG_OPEN.replace('<svg ', '<svg width="20" height="20" ')}<circle cx="12" cy="12" r="3.2"/>` +
+  '<path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>';

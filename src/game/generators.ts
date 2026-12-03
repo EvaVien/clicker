@@ -1,7 +1,7 @@
 import Decimal from 'break_infinity.js';
 import { MILESTONES, PRICE_GROWTH, REVEAL_FRACTION } from './constants';
-import type { GameState } from './state';
 import { prestigeMultiplier } from './prestige';
+import type { GameState } from './state';
 
 export interface GeneratorDef {
   id: string;
@@ -30,11 +30,58 @@ function getDef(id: string): GeneratorDef {
   return def;
 }
 
+// Некоторые методы big-number возвращают то число, то Decimal: приводим к обычному числу
+function asNumber(value: number | Decimal): number {
+  return typeof value === 'number' ? value : value.toNumber();
+}
+
 // Цена следующей покупки: base × 1.15^n, где n это сколько уже куплено именно этого генератора.
 // Округляем вверх до целого золота, чтобы цена на экране совпадала со списанной.
 export function price(id: string, owned: number): Decimal {
   const def = getDef(id);
   return new Decimal(def.baseCost).mul(new Decimal(PRICE_GROWTH).pow(owned)).ceil();
+}
+
+// Цена count штук подряд: сумма геометрической прогрессии
+// base · r^owned · (r^count − 1) / (r − 1), округление вверх один раз на всю сумму.
+export function bulkPrice(id: string, owned: number, count: number): Decimal {
+  if (count <= 1) return price(id, owned);
+  const def = getDef(id);
+  const growth = new Decimal(PRICE_GROWTH);
+  const first = new Decimal(def.baseCost).mul(growth.pow(owned));
+  return first.mul(growth.pow(count).sub(1)).div(PRICE_GROWTH - 1).ceil();
+}
+
+// Сколько штук можно купить на всё имеющееся золото (0, если не хватает даже на одну)
+export function maxAffordable(state: GameState, id: string): number {
+  const owned = state.generators[id] ?? 0;
+  if (state.gold.lt(price(id, owned))) return 0;
+
+  // Решаем формулу суммы относительно count, потом проверяем соседние значения
+  const first = new Decimal(getDef(id).baseCost).mul(new Decimal(PRICE_GROWTH).pow(owned));
+  const ratio = state.gold.mul(PRICE_GROWTH - 1).div(first).add(1);
+  let count = Math.max(1, Math.floor(asNumber(ratio.log10()) / Math.log10(PRICE_GROWTH)));
+  for (let i = 0; i < 4 && count > 1 && state.gold.lt(bulkPrice(id, owned, count)); i++) count--;
+  for (let i = 0; i < 4 && state.gold.gte(bulkPrice(id, owned, count + 1)); i++) count++;
+  return count;
+}
+
+// Режим покупки: сколько штук за один тап
+export type BuyMode = 1 | 10 | 100 | 'max';
+const BUY_MODES: BuyMode[] = [1, 10, 100, 'max'];
+
+export function getBuyMode(state: GameState): BuyMode {
+  const value = state.settings.buyMode;
+  return value === 10 || value === 100 || value === 'max' ? value : 1;
+}
+
+export function nextBuyMode(mode: BuyMode): BuyMode {
+  return BUY_MODES[(BUY_MODES.indexOf(mode) + 1) % BUY_MODES.length] ?? 1;
+}
+
+// Сколько штук покупает тап в этом режиме (для "Макс" не меньше одной, чтобы показать цену)
+export function purchaseCount(state: GameState, id: string, mode: BuyMode): number {
+  return mode === 'max' ? Math.max(1, maxAffordable(state, id)) : mode;
 }
 
 export interface MilestoneInfo {
@@ -71,7 +118,7 @@ export function incomePerSec(state: GameState): Decimal {
     const owned = state.generators[def.id] ?? 0;
     if (owned > 0) total = total.add(unitIncome(def.id, owned).mul(owned));
   }
-    return total.mul(prestigeMultiplier(state.essence));
+  return total.mul(prestigeMultiplier(state.essence));
 }
 
 // Открыта ли строка: первый генератор всегда, остальные когда куплены или собрана часть их цены.
@@ -84,13 +131,18 @@ export function isRevealed(state: GameState, id: string): boolean {
 
 // Чистая функция: не хватает золота, возвращается то же состояние без изменений.
 // totalAllTime не меняется: траты его не уменьшают.
-export function buy(state: GameState, id: string): GameState {
+export function buyMany(state: GameState, id: string, mode: BuyMode): GameState {
   const owned = state.generators[id] ?? 0;
-  const cost = price(id, owned);
+  const count = purchaseCount(state, id, mode);
+  const cost = bulkPrice(id, owned, count);
   if (state.gold.lt(cost)) return state;
   return {
     ...state,
     gold: state.gold.sub(cost),
-    generators: { ...state.generators, [id]: owned + 1 },
+    generators: { ...state.generators, [id]: owned + count },
   };
+}
+
+export function buy(state: GameState, id: string): GameState {
+  return buyMany(state, id, 1);
 }
