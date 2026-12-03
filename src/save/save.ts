@@ -11,6 +11,8 @@ export function save(state: GameState): void {
       gold: state.gold.toString(),
       generators: state.generators,
       totalAllTime: state.totalAllTime.toString(),
+      essence: state.essence,
+      ascensions: state.ascensions,
       lastUpdate: state.lastUpdate,
       settings: state.settings,
     };
@@ -20,12 +22,14 @@ export function save(state: GameState): void {
   }
 }
 
-// Приводит сейв любой версии к текущей. Пока версия одна, поэтому только проверяем.
+// Приводит сейв любой версии к текущей. Неизвестная версия возвращает null.
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
-  const { v } = raw;
-  if (v === SAVE_VERSION) return raw;
-  // Когда появится v2, здесь будет: if (v === 1) { ...преобразовать...; return raw; }
-  return null;
+  let data = raw;
+  if (data.v === 1) {
+    // v1 → v2: добавлены эссенция и счётчик вознесений
+    data = { ...data, v: 2, essence: 0, ascensions: 0 };
+  }
+  return data.v === SAVE_VERSION ? data : null;
 }
 
 export function load(now: number): GameState {
@@ -37,7 +41,7 @@ export function load(now: number): GameState {
     const raw = migrate(parsed as Record<string, unknown>);
     if (raw === null) return newState(now);
 
-    const { gold, totalAllTime, lastUpdate, generators, settings } = raw;
+    const { gold, totalAllTime, lastUpdate, generators, settings, essence, ascensions } = raw;
     if (
       typeof gold !== 'string' ||
       typeof totalAllTime !== 'string' ||
@@ -50,6 +54,8 @@ export function load(now: number): GameState {
       gold: new Decimal(gold),
       generators: (generators ?? {}) as Record<string, number>,
       totalAllTime: new Decimal(totalAllTime),
+      essence: typeof essence === 'number' ? essence : 0,
+      ascensions: typeof ascensions === 'number' ? ascensions : 0,
       lastUpdate,
       settings: (settings ?? {}) as Record<string, unknown>,
     };

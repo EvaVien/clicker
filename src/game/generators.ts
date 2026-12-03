@@ -1,6 +1,7 @@
 import Decimal from 'break_infinity.js';
-import { PRICE_GROWTH } from './constants';
+import { MILESTONES, PRICE_GROWTH, REVEAL_FRACTION } from './constants';
 import type { GameState } from './state';
+import { prestigeMultiplier } from './prestige';
 
 export interface GeneratorDef {
   id: string;
@@ -16,6 +17,11 @@ export const GENERATORS: GeneratorDef[] = [
   { id: 'altar', name: 'Алтарь', baseCost: 1100, baseIncome: 8 },
   { id: 'forge', name: 'Кузница', baseCost: 12000, baseIncome: 47 },
   { id: 'vault', name: 'Хранилище', baseCost: 130000, baseIncome: 260 },
+  { id: 'circle', name: 'Рунный круг', baseCost: 1_400_000, baseIncome: 1400 },
+  { id: 'bastion', name: 'Бастион', baseCost: 20_000_000, baseIncome: 7800 },
+  { id: 'obelisk', name: 'Обелиск', baseCost: 330_000_000, baseIncome: 44_000 },
+  { id: 'rift', name: 'Разлом', baseCost: 5_100_000_000, baseIncome: 260_000 },
+  { id: 'abyss', name: 'Бездна', baseCost: 75_000_000_000, baseIncome: 1_600_000 },
 ];
 
 function getDef(id: string): GeneratorDef {
@@ -31,13 +37,49 @@ export function price(id: string, owned: number): Decimal {
   return new Decimal(def.baseCost).mul(new Decimal(PRICE_GROWTH).pow(owned)).ceil();
 }
 
+export interface MilestoneInfo {
+  multiplier: number; // во сколько раз доход увеличен уже достигнутыми вехами
+  next: number | null; // следующая веха или null, если все пройдены
+  fraction: number; // 0..1: как далеко до следующей вехи
+}
+
+export function milestoneInfo(owned: number): MilestoneInfo {
+  let multiplier = 1;
+  let prev = 0;
+  let next: number | null = null;
+  for (const milestone of MILESTONES) {
+    if (owned >= milestone) {
+      multiplier *= 2;
+      prev = milestone;
+    } else {
+      next = milestone;
+      break;
+    }
+  }
+  const fraction = next === null ? 1 : (owned - prev) / (next - prev);
+  return { multiplier, next, fraction };
+}
+
+// Доход одного генератора с учётом вех
+export function unitIncome(id: string, owned: number): Decimal {
+  return new Decimal(getDef(id).baseIncome).mul(milestoneInfo(owned).multiplier);
+}
+
 export function incomePerSec(state: GameState): Decimal {
   let total = new Decimal(0);
   for (const def of GENERATORS) {
     const owned = state.generators[def.id] ?? 0;
-    if (owned > 0) total = total.add(new Decimal(def.baseIncome).mul(owned));
+    if (owned > 0) total = total.add(unitIncome(def.id, owned).mul(owned));
   }
-  return total;
+    return total.mul(prestigeMultiplier(state.essence));
+}
+
+// Открыта ли строка: первый генератор всегда, остальные когда куплены или собрана часть их цены.
+// totalAllTime только растёт, поэтому открытая строка обратно не закрывается.
+export function isRevealed(state: GameState, id: string): boolean {
+  if (id === GENERATORS[0]?.id) return true;
+  if ((state.generators[id] ?? 0) > 0) return true;
+  return state.totalAllTime.gte(getDef(id).baseCost * REVEAL_FRACTION);
 }
 
 // Чистая функция: не хватает золота, возвращается то же состояние без изменений.

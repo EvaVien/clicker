@@ -3,73 +3,186 @@
   left: 0;
   right: 0;
   bottom: 0;
-  /* высоту выставляет JS по visualViewport */
+  height: 36vh; /* запасной вариант для старых телефонов */
+  height: 36dvh; /* dvh: высота видимой области, сама следует за поворотом */
   box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 0 10px calc(16px + env(safe-area-inset-bottom));
-  background: rgba(10, 12, 16, 0.92);
-  border-top: 1px solid rgba(212, 175, 58, 0.3);
+  padding: 0 0 calc(12px + env(safe-area-inset-bottom));
+  background: rgba(11, 13, 18, 0.94);
+  border-top: 1px solid rgba(212, 175, 58, 0.28);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
   color: #e8eef5;
-  font-family: Georgia, serif;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 500;
+  font-variant-numeric: lining-nums tabular-nums;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.gen-income {
+.gen-header {
   position: sticky;
   top: 0;
-  padding: 10px 2px 8px;
-  background: rgba(10, 12, 16, 0.97);
-  color: #d4af3a;
-  font-size: 15px;
-}
-
-.gen {
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  padding: 10px 14px 8px;
+  background: rgba(11, 13, 18, 0.98);
+  border-bottom: 1px solid rgba(232, 238, 245, 0.06);
+}
+
+.gen-income-box {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.gen-income-label {
+  color: rgba(232, 238, 245, 0.5);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.gen-income {
+  color: #d4af3a;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.gen-sound {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid rgba(212, 175, 58, 0.4);
+  border-radius: 50%;
+  color: #d4af3a;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.gen {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  align-items: center;
+  column-gap: 12px;
   width: 100%;
-  margin: 0 0 8px;
-  padding: 10px 12px;
   box-sizing: border-box;
-  background: rgba(232, 238, 245, 0.04);
-  border: 1px solid rgba(212, 175, 58, 0.45);
-  border-radius: 6px;
-  color: #e8eef5;
+  margin: 0;
+  padding: 10px 14px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(232, 238, 245, 0.06);
+  color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
 }
 
-.gen:active:not(.locked) {
-  background: rgba(212, 175, 58, 0.14);
+.gen[hidden] {
+  display: none;
 }
 
-.gen.locked {
-  opacity: 0.45;
-  border-color: rgba(212, 175, 58, 0.15);
+.gen:active:not(.locked) {
+  background: rgba(212, 175, 58, 0.08);
+}
+
+.gen.prestige:not(.locked) {
+  background: rgba(212, 175, 58, 0.07);
+}
+
+.gen.flash {
+  animation: gen-flash 0.35s ease-out;
+}
+
+@keyframes gen-flash {
+  from {
+    background: rgba(212, 175, 58, 0.3);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+.gen-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(212, 175, 58, 0.4);
+  border-radius: 50%;
+  color: #d4af3a;
+}
+
+.gen-main {
+  min-width: 0;
 }
 
 .gen-name {
   display: block;
-  color: #d4af3a;
-  font-size: 17px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.15;
 }
 
 .gen-info {
   display: block;
   margin-top: 2px;
-  font-size: 13px;
-  opacity: 0.75;
+  color: rgba(232, 238, 245, 0.6);
+  font-size: 14px;
 }
 
 .gen-price {
+  padding: 6px 12px;
+  background: rgba(212, 175, 58, 0.12);
+  border: 1px solid rgba(212, 175, 58, 0.55);
+  border-radius: 999px;
   color: #d4af3a;
-  font-size: 17px;
+  font-size: 18px;
+  font-weight: 600;
   white-space: nowrap;
+}
+
+.gen.locked .gen-icon,
+.gen.locked .gen-price {
+  background: transparent;
+  border-color: rgba(232, 238, 245, 0.12);
+  color: rgba(232, 238, 245, 0.35);
+}
+
+.gen.locked .gen-name {
+  color: rgba(232, 238, 245, 0.45);
+}
+
+.gen.locked .gen-info {
+  color: rgba(232, 238, 245, 0.3);
+}
+
+.gen-bar {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 2px;
+  background: rgba(232, 238, 245, 0.06);
+}
+
+.gen-bar-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: rgba(212, 175, 58, 0.7);
+}
+
+.gen.teaser .gen-bar {
+  display: none;
 }

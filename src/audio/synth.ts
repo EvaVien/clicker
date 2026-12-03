@@ -6,6 +6,12 @@ const THUD_VOLUME = 0.7;
 const THUD_HZ = 60;
 const THUD_MS = 30;
 
+let muted = false;
+
+export function setMuted(value: boolean): void {
+  muted = value;
+}
+
 let ctx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 
@@ -61,8 +67,9 @@ function playThud(): void {
   osc.stop(t + THUD_MS / 1000 + 0.005);
 }
 
-// Звук тапа. Крит: щелчок громче
+// Звук обычного тапа. Крит: щелчок громче
 export function playTap(crit = false): void {
+  if (muted) return;
   playClick(crit ? CLICK_VOLUME * 2.2 : CLICK_VOLUME);
   playThud();
 }

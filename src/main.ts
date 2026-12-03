@@ -1,11 +1,15 @@
+import '@fontsource/unifrakturmaguntia/400.css';
+import '@fontsource/cormorant-garamond/500.css';
+import '@fontsource/cormorant-garamond/600.css';
 import './style.css';
 import { createScene } from './render/scene';
 import { bindInput } from './render/input';
-import { playTap } from './audio/synth';
+import { playTap, setMuted } from './audio/synth';
 import { createGeneratorList } from './ui/generators';
 import { load, save } from './save/save';
 import { tick, tap } from './game/tick';
 import { buy } from './game/generators';
+import { ascend, pendingEssence } from './game/prestige';
 import { formatNumber } from './game/format';
 import { TAP_GOLD, CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
 
@@ -16,6 +20,7 @@ const scene = createScene();
 // Порядок фиксирован: загрузка (с миграцией) → тик с оффлайн-докруткой → первый кадр
 let state = load(Date.now());
 state = tick(state, Date.now());
+setMuted(state.settings.muted === true);
 
 let shown = '';
 function updateNumber(): void {
@@ -26,10 +31,36 @@ function updateNumber(): void {
   }
 }
 
-const list = createGeneratorList((id) => {
-  state = buy(state, id);
-  list.update(state);
-});
+const list = createGeneratorList(
+    (id) => {
+    const next = buy(state, id);
+    const bought = next !== state; // buy возвращает то же состояние, если золота не хватило
+    state = next;
+    list.update(state);
+    return bought;
+  },
+  () => {
+    const muted = state.settings.muted !== true;
+    state = { ...state, settings: { ...state.settings, muted } };
+    setMuted(muted);
+    save(state); // настройка редкая, поэтому сохраняем сразу
+    list.update(state);
+  },
+  () => {
+    const gain = pendingEssence(state);
+    if (gain < 1) return;
+    const ok = window.confirm(
+      'Вознесение\n\n' +
+        'Золото и все генераторы будут сброшены.\n' +
+        'Эссенция: +' + gain + ' (всего ' + (state.essence + gain) + '). Она навсегда увеличит доход.\n\n' +
+        'Продолжить?'
+    );
+    if (!ok) return;
+    state = ascend(state, Date.now());
+    save(state); // вознесение редкое и важное, поэтому сохраняем сразу
+    list.update(state);
+  }
+);
 list.update(state);
 
 scene.setFloatText('+' + TAP_GOLD);
@@ -55,6 +86,22 @@ function frame(): void {
   requestAnimationFrame(frame);
 }
 frame();
+
+
+// Готический шрифт подгружается лениво, после первого кадра.
+// До этого цифры рисуются запасным шрифтом, потом число перерисовывается новым.
+requestAnimationFrame(() => {
+  document.fonts
+    .load('160px UnifrakturMaguntia', '0123456789e.+')
+    .then(() => {
+      shown = ''; // заставляет перерисовать главное число новым шрифтом
+      scene.setFloatText('+' + TAP_GOLD);
+      scene.setCritFloatText('+' + TAP_GOLD * CRIT_MULT);
+    })
+    .catch(() => {
+      // шрифт не загрузился: остаётся запасной, игра работает как раньше
+    });
+});
 
 setInterval(() => save(state), SAVE_INTERVAL_MS);
 document.addEventListener('visibilitychange', () => {
