@@ -229,6 +229,14 @@ export function createScene() {
   let shakeX = 0;
   let shakeY = 0;
 
+    // Живое кольцо: накопленный угол, активность (тает), пульс и вспышка
+  let ringAngle = 0;
+  let ringActivity = 0;
+  let ringPulseStart = -1e9;
+  let ringFlashStart = -1e9;
+  let lastRenderNow = 0;
+  let ringSize = 0;
+
   // Главное число
     // Фокус: число и кольцо рун. Стоит по центру свободной области над списком, а не всего экрана
   const focus = new THREE.Group();
@@ -331,6 +339,9 @@ export function createScene() {
   function tapFeedback(x: number, y: number, crit = false): void {
     const now = performance.now();
     popStart = now;
+    ringPulseStart = now;
+    ringActivity = Math.min(1, ringActivity + (crit ? 0.4 : 0.15));
+    if (crit) ringFlashStart = now;
 
     const floater = floaters.find((item) => item.bornAt < 0);
     if (floater) {
@@ -371,7 +382,7 @@ export function createScene() {
     baseW = Math.min(w * 0.9, 600);
     listFraction = window.matchMedia('(min-width: 900px)').matches ? 0 : LIST_FRACTION;
     focus.position.y = (h * listFraction) / 2;
-    const ringSize = Math.min(w * 0.92, h * (1 - listFraction) * 0.82);
+    ringSize = Math.min(w * 0.92, h * (1 - listFraction) * 0.82);
     ringMesh.scale.set(ringSize, ringSize, 1);
   }
   window.addEventListener('resize', resize);
@@ -386,9 +397,18 @@ export function createScene() {
     const pop = 1 + POP_SCALE * (1 - popT) * (1 - popT);
     numberMesh.scale.set(baseW * pop, (baseW / 4) * pop, 1);
 
-    // Кольцо рун: медленное вращение и мерцание
-    ringMesh.rotation.z = -now * 0.00004;
-    ringMaterial.opacity = 0.32 + 0.08 * Math.sin(now * 0.0015);
+        // Живое кольцо: скорость вращения от активности, пульс при тапе, вспышка при крите
+    const dt = lastRenderNow === 0 ? 0 : Math.min(0.1, (now - lastRenderNow) / 1000);
+    lastRenderNow = now;
+    ringActivity = Math.max(0, ringActivity - dt * 0.35);
+    ringAngle -= dt * (0.04 + ringActivity * 0.5);
+    ringMesh.rotation.z = ringAngle;
+    const ringPulseT = Math.min((now - ringPulseStart) / 180, 1);
+    const ringPulse = 1 + 0.02 * (1 - ringPulseT) * (1 - ringPulseT);
+    ringMesh.scale.set(ringSize * ringPulse, ringSize * ringPulse, 1);
+    const flashT = Math.min((now - ringFlashStart) / 260, 1);
+    const flash = (1 - flashT) * (1 - flashT);
+    ringMaterial.opacity = 0.32 + 0.08 * Math.sin(now * 0.0015) + ringActivity * 0.1 + flash * 0.45;
 
     // Тлеющие искры: поднимаются от верхней границы списка, покачиваются и гаснут
     for (const ember of embers) {
