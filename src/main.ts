@@ -19,6 +19,11 @@ import { formatNumber } from './game/format';
 import { CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
 
 const LIST_UPDATE_MS = 250;
+// Доход считается по настоящим часам, поэтому тик не нужен каждый кадр: 10 раз в секунду хватает
+const TICK_MS = 100;
+// Главное число — это текстура 1024×256. Каждый её пересчёт заново загружает ~1 МБ в видеочип,
+// поэтому пассивный рост обновляем 12 раз в секунду, а на тап и покупку — сразу.
+const NUMBER_MS = 80;
 
 const scene = createScene();
 const confirmDialog = createConfirm();
@@ -38,7 +43,11 @@ function buzz(pattern: number | number[]): void {
 }
 
 let shown = '';
-function updateNumber(): void {
+let lastNumberAt = -1e9;
+function updateNumber(force = false): void {
+  const now = performance.now();
+  if (!force && now - lastNumberAt < NUMBER_MS) return;
+  lastNumberAt = now;
   const text = formatNumber(state.gold);
   if (text !== shown) {
     shown = text;
@@ -60,6 +69,7 @@ updateFloatTexts();
 function refreshChrome(): void {
   list.update(state);
   hud.update(state);
+  updateNumber(true);
 }
 
 function toggleSound(): void {
@@ -149,6 +159,7 @@ bindInput(scene.canvas, (x, y) => {
     playRune();
     buzz(20);
     scene.bonusFeedback(rune.x, rune.y, '+' + formatNumber(bonus));
+    updateNumber(true);
     return;
   }
   const crit = Math.random() < CRIT_CHANCE;
@@ -156,12 +167,17 @@ bindInput(scene.canvas, (x, y) => {
   if (crit) buzz(12);
   state = tap(state, crit);
   scene.tapFeedback(x, y, crit);
+  updateNumber(true); // отклик на тап не ждёт: число меняется в тот же кадр
 });
 
-let lastListUpdate = 0;
+let lastListUpdate = -1e9;
+let lastTickAt = -1e9;
 function frame(): void {
   const now = performance.now();
-  state = tick(state, Date.now());
+  if (now - lastTickAt >= TICK_MS) {
+    state = tick(state, Date.now());
+    lastTickAt = now;
+  }
   updateNumber();
   if (now - lastListUpdate >= LIST_UPDATE_MS) {
     const checked = checkAchievements(state);
@@ -187,13 +203,33 @@ requestAnimationFrame(() => {
       shown = '';
       shownFloat = '';
       updateFloatTexts();
+      updateNumber(true);
+      // Шрифты могли изменить высоту верхней панели — пересчитываем место кольца
+      scene.relayout();
     })
     .catch(() => {
       // шрифт не загрузился: остаётся запасной
     });
 });
 
-setInterval(() => save(state), SAVE_INTERVAL_MS);
+function persist(): void {
+  save(state);
+}
+setInterval(persist, SAVE_INTERVAL_MS);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) save(state);
+  if (document.hidden) persist();
 });
+// iOS при выгрузке приложения может не дать visibilitychange доехать — страхуемся
+window.addEventListener('pagehide', persist);
+window.addEventListener('beforeunload', persist);
+
+// Офлайн-оболочка включается только в боевой сборке: в dev она мешала бы обновлению модулей
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const register = (): void => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // не зарегистрировался — игра просто работает без офлайна
+    });
+  };
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register);
+}

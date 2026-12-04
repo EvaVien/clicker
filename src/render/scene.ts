@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createPost, GLOW_LAYER } from './post';
 import { createOrientationGuard } from '../ui/orientation';
+import { createFlatScene, type SceneApi } from './flat';
 
 const GOLD = '#d4af3a';
 const FONT_FAMILY = '"UnifrakturMaguntia", Georgia, serif';
@@ -161,8 +162,15 @@ function sheetFraction(): number {
   return Number.isFinite(value) ? Math.min(0.7, Math.max(0.2, value)) : 0.46;
 }
 
-export function createScene() {
-  const renderer = new THREE.WebGLRenderer({ antialias: false });
+export function createScene(): SceneApi {
+  // Без WebGL игра не должна превращаться в чёрный экран: уходим на запасную 2D-сцену
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: false });
+    if (!renderer.getContext()) throw new Error('webgl unavailable');
+  } catch {
+    return createFlatScene();
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   document.body.appendChild(renderer.domElement);
 
@@ -172,7 +180,14 @@ export function createScene() {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   camera.position.z = 1;
 
-  const post = createPost(renderer);
+  let post: ReturnType<typeof createPost>;
+  try {
+    post = createPost(renderer);
+  } catch {
+    renderer.domElement.remove();
+    renderer.dispose();
+    return createFlatScene();
+  }
   const orientation = createOrientationGuard();
 
   const backgroundLight = new THREE.Mesh(
@@ -492,7 +507,6 @@ export function createScene() {
     const desktop = window.matchMedia(DESKTOP_QUERY).matches;
     listFraction = desktop ? 0 : sheetFraction();
 
-    // Отступы берём у настоящих элементов интерфейса: они знают про вырез телефона
     const hud = document.getElementById('hud');
     const goal = document.getElementById('goal');
     insetTop = hud ? hud.getBoundingClientRect().bottom + 10 : 54;

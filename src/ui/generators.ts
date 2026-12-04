@@ -9,10 +9,12 @@ import {
   purchaseCount,
   getBuyMode,
   incomePerSec,
+  unitIncome,
   milestoneInfo,
   isRevealed,
 } from '../game/generators';
 import { pendingEssence, nextEssenceAt, prestigeMultiplier } from '../game/prestige';
+import { achievementMultiplier } from '../game/achievements';
 import { formatNumber, formatRate, formatDuration } from '../game/format';
 import { runeSvg, tierTints } from './icons';
 
@@ -283,10 +285,13 @@ export function createGeneratorList(handlers: Handlers) {
 
   function update(state: GameState): void {
     const mode = getBuyMode(state);
-    const baseIncome = incomePerSec(state);
-    setText(incomeEl, formatRate(baseIncome) + '/с');
+    setText(incomeEl, formatRate(incomePerSec(state)) + '/с');
     setBuyButtons(mode);
     updatePrestige(state);
+
+    // Общий множитель один на весь список: эссенция и достижения
+    const globalMult =
+      prestigeMultiplier(state.essence) * achievementMultiplier(state.achievements.length);
 
     let teaserShown = false;
     for (const row of rows) {
@@ -319,11 +324,12 @@ export function createGeneratorList(handlers: Handlers) {
       const cost = bulkPrice(id, owned, count);
       const affordable = state.gold.gte(cost);
       const milestone = milestoneInfo(owned);
-      const nextIncome = incomePerSec({
-        ...state,
-        generators: { ...state.generators, [id]: owned + count },
-      });
-      const delta = nextIncome.sub(baseIncome);
+      // Прирост считаем только по этой ступени: доход остальных не меняется.
+      // Вехи, эссенция и достижения учтены — результат тот же, что при полном пересчёте.
+      const delta = unitIncome(id, owned + count)
+        .mul(owned + count)
+        .sub(unitIncome(id, owned).mul(owned))
+        .mul(globalMult);
 
       row.button.hidden = false;
       row.button.classList.remove('teaser');
