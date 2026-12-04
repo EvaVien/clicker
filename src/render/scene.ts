@@ -223,6 +223,7 @@ export function createScene() {
   let w = 0;
   let h = 0;
   let baseW = 0;
+    let listFraction = LIST_FRACTION; // на широком экране списка под сценой нет, тогда 0
   let popStart = -1e9;
   let shakeStart = -1e9;
   let shakeX = 0;
@@ -368,8 +369,9 @@ export function createScene() {
     camera.bottom = -h / 2;
     camera.updateProjectionMatrix();
     baseW = Math.min(w * 0.9, 600);
-        focus.position.y = (h * LIST_FRACTION) / 2;
-    const ringSize = Math.min(w * 0.92, h * (1 - LIST_FRACTION) * 0.82);
+    listFraction = window.matchMedia('(min-width: 900px)').matches ? 0 : LIST_FRACTION;
+    focus.position.y = (h * listFraction) / 2;
+    const ringSize = Math.min(w * 0.92, h * (1 - listFraction) * 0.82);
     ringMesh.scale.set(ringSize, ringSize, 1);
   }
   window.addEventListener('resize', resize);
@@ -395,7 +397,7 @@ export function createScene() {
         ember.life = EMBER_MIN_LIFE_MS + Math.random() * (EMBER_MAX_LIFE_MS - EMBER_MIN_LIFE_MS);
         ember.bornAt = now - (first ? Math.random() * ember.life : 0); // первые сразу в разных фазах
         ember.x0 = (Math.random() - 0.5) * w;
-        ember.y0 = h * (LIST_FRACTION - 0.5) + Math.random() * h * 0.12;
+        ember.y0 = h * (listFraction - 0.5) + Math.random() * h * 0.12;
         ember.rise = 25 + Math.random() * 35;
         ember.sway = 6 + Math.random() * 10;
         ember.phase = Math.random() * Math.PI * 2;

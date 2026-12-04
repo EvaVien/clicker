@@ -336,3 +336,29 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+
+/* Тонкий золотистый скроллбар вместо светлого системного */
+#gen-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 175, 58, 0.4) transparent;
+}
+
+/* Широкий экран: слева сцена, справа колонка магазина */
+@media (min-width: 900px) {
+    body > canvas {
+    width: calc(100% - 420px);
+  }
+
+  #gen-list {
+    top: 0;
+    left: auto;
+    width: 420px;
+    height: 100vh;
+    height: 100dvh;
+    border-top: 0;
+    border-left: 1px solid rgba(212, 175, 58, 0.28);
+    border-radius: 0;
+    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.5);
+  }
+}
