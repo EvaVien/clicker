@@ -5,6 +5,7 @@ export interface ConfirmRequest {
   text: string; // строки через \n
   okLabel: string;
   cancelLabel?: string;
+  hideCancel?: boolean; // окно с одной кнопкой: например, «С возвращением»
   rune?: string;
   onOk: () => void;
 }
@@ -81,6 +82,7 @@ export function createConfirm() {
     }
     okBtn.textContent = request.okLabel;
     cancelBtn.textContent = request.cancelLabel ?? 'Отмена';
+    cancelBtn.hidden = request.hideCancel === true;
     overlay.hidden = false;
     okBtn.focus();
   }

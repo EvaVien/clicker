@@ -1,11 +1,30 @@
 import Decimal from 'break_infinity.js';
-import { CRIT_MULT, TAP_GOLD, TAP_INCOME_FRACTION, RUNE_BONUS_SECONDS, RUNE_MIN_BONUS } from './constants';
+import {
+  CRIT_MULT,
+  TAP_GOLD,
+  TAP_INCOME_FRACTION,
+  RUNE_BONUS_SECONDS,
+  RUNE_MIN_BONUS,
+  OFFLINE_CAP_MS,
+} from './constants';
 import { incomePerSec } from './generators';
 import type { GameState } from './state';
 
+// Оффлайн-итог: сколько тебя не было, сколько из этого оплачивается (кап) и сколько золота.
+// Считается ДО тика, чтобы экран «С возвращением» показал ровно то, что начислено.
+export function offlineGain(
+  state: GameState,
+  now: number
+): { awayMs: number; paidMs: number; gain: Decimal } {
+  const awayMs = Math.max(0, now - state.lastUpdate);
+  const paidMs = Math.min(awayMs, OFFLINE_CAP_MS);
+  return { awayMs, paidMs, gain: incomePerSec(state).mul(paidMs / 1000) };
+}
+
 // Чистая функция: берёт состояние и текущее время, возвращает новое состояние.
 export function tick(state: GameState, now: number): GameState {
-  const seconds = Math.max(0, (now - state.lastUpdate) / 1000);
+  // Отсутствие дольше капа не оплачивается: неделя оффлайна не должна давать бесконечное число
+  const seconds = Math.min(Math.max(0, now - state.lastUpdate), OFFLINE_CAP_MS) / 1000;
   const earned = incomePerSec(state).mul(seconds);
   // Время в игре считаем только пока вкладка жива: оффлайн-скачок не должен попадать в счётчик
   const playedMs = Math.min(seconds, 0.25) * 1000;

@@ -11,12 +11,12 @@ import { createSettings } from './ui/settings';
 import { createConfirm } from './ui/confirm';
 import { createToasts } from './ui/toast';
 import { load, save } from './save/save';
-import { tick, tap, tapGain, runeBonus, collectRune } from './game/tick';
+import { tick, tap, tapGain, runeBonus, collectRune, offlineGain } from './game/tick';
 import { buyMany, getBuyMode, type BuyMode } from './game/generators';
 import { ascend, pendingEssence } from './game/prestige';
 import { checkAchievements } from './game/achievements';
-import { formatNumber } from './game/format';
-import { CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
+import { formatNumber, formatDuration } from './game/format';
+import { CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS, OFFLINE_CAP_MS, WELCOME_MIN_MS } from './game/constants';
 
 const LIST_UPDATE_MS = 250;
 // Доход считается по настоящим часам, поэтому тик не нужен каждый кадр: 10 раз в секунду хватает
@@ -30,6 +30,8 @@ const confirmDialog = createConfirm();
 const toasts = createToasts();
 
 let state = load(Date.now());
+// Оффлайн-итог запоминаем ДО тика: тик начислит золото и сдвинет lastUpdate
+const welcome = offlineGain(state, Date.now());
 state = tick(state, Date.now());
 setMuted(state.settings.muted === true);
 
@@ -150,6 +152,24 @@ const hud = createHud({
 
 refreshChrome();
 scene.relayout();
+
+// «С возвращением»: игрок должен видеть, что круг собрал без него — это главный крючок idle-игры
+if (welcome.awayMs >= WELCOME_MIN_MS && welcome.gain.gt(0)) {
+  const capped = welcome.awayMs > welcome.paidMs;
+  confirmDialog.ask({
+    title: 'С возвращением',
+    rune: 'circle',
+    text:
+      'Тебя не было ' + formatDuration(welcome.awayMs) + '.\n' +
+      'Круг собрал +' + formatNumber(welcome.gain) + ' золота.' +
+      (capped
+        ? '\nКруг хранит доход не дольше ' + formatDuration(OFFLINE_CAP_MS) + ' — остальное рассыпалось в пепел.'
+        : ''),
+    okLabel: 'Продолжить',
+    hideCancel: true,
+    onOk: () => {},
+  });
+}
 
 bindInput(scene.canvas, (x, y) => {
   const rune = scene.runeHit(x, y);

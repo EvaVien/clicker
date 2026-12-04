@@ -1,5 +1,5 @@
 import Decimal from 'break_infinity.js';
-import { MILESTONES, PRICE_GROWTH, REVEAL_FRACTION } from './constants';
+import { MILESTONES, MILESTONE_STEP, PRICE_GROWTH, REVEAL_FRACTION } from './constants';
 import { prestigeMultiplier } from './prestige';
 import { achievementMultiplier } from './achievements';
 import type { GameState } from './state';
@@ -87,25 +87,27 @@ export function purchaseCount(state: GameState, id: string, mode: BuyMode): numb
 
 export interface MilestoneInfo {
   multiplier: number; // во сколько раз доход увеличен уже достигнутыми вехами
-  next: number | null; // следующая веха или null, если все пройдены
+  next: number; // следующая веха: после 200 каждые 100, без предела
   fraction: number; // 0..1: как далеко до следующей вехи
 }
 
 export function milestoneInfo(owned: number): MilestoneInfo {
   let multiplier = 1;
   let prev = 0;
-  let next: number | null = null;
   for (const milestone of MILESTONES) {
-    if (owned >= milestone) {
-      multiplier *= 2;
-      prev = milestone;
-    } else {
-      next = milestone;
-      break;
+    if (owned < milestone) {
+      return { multiplier, next: milestone, fraction: (owned - prev) / (milestone - prev) };
     }
+    multiplier *= 2;
+    prev = milestone;
   }
-  const fraction = next === null ? 1 : (owned - prev) / (next - prev);
-  return { multiplier, next, fraction };
+  // После 200 — каждые 100 штук: 300, 400, 500… каждая такая веха снова удваивает доход.
+  // Считаем сразу формулой, без цикла: работает и для очень больших чисел.
+  const extra = Math.floor((owned - prev) / MILESTONE_STEP);
+  multiplier *= Math.pow(2, extra);
+  prev += extra * MILESTONE_STEP;
+  const next = prev + MILESTONE_STEP;
+  return { multiplier, next, fraction: (owned - prev) / MILESTONE_STEP };
 }
 
 // Доход одного генератора с учётом вех
