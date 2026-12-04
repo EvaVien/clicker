@@ -11,6 +11,7 @@ import { createSettings } from './ui/settings';
 import { createPerksPanel } from './ui/perks';
 import { createConfirm } from './ui/confirm';
 import { createToasts } from './ui/toast';
+import { createHint } from './ui/hint';
 import { load, save } from './save/save';
 import { tick, tap, tapGain, runeBonus, collectRune, offlineGain } from './game/tick';
 import { buyMany, getBuyMode, type BuyMode } from './game/generators';
@@ -30,6 +31,7 @@ const NUMBER_MS = 80;
 const scene = createScene();
 const confirmDialog = createConfirm();
 const toasts = createToasts();
+const hint = createHint();
 
 let state = load(Date.now());
 // Оффлайн-итог запоминаем ДО тика: тик начислит золото и сдвинет lastUpdate
@@ -74,6 +76,7 @@ function refreshChrome(): void {
   list.update(state);
   hud.update(state);
   perksPanel.update(state);
+  hint.update(state);
   updateNumber(true);
 }
 
@@ -158,6 +161,12 @@ const list = createGeneratorList({
   },
   onAscend: requestAscend,
   onSetBuyMode: setBuyMode,
+  onReveal: (_id, name) => {
+    // Открытие ступени — маленькая награда: звук, тост и вспышка строки
+    playAchievement();
+    buzz(10);
+    toasts.show('Новая ступень', name);
+  },
 });
 
 const hud = createHud({
@@ -209,6 +218,7 @@ bindInput(scene.canvas, (x, y) => {
   state = tap(state, crit);
   scene.tapFeedback(x, y, crit);
   updateNumber(true); // отклик на тап не ждёт: число меняется в тот же кадр
+  hint.update(state); // первый тап гасит подсказку сразу
 });
 
 let lastListUpdate = -1e9;

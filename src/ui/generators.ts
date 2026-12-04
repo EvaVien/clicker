@@ -22,6 +22,7 @@ interface Handlers {
   onBuy: (id: string) => boolean;
   onAscend: () => void;
   onSetBuyMode: (mode: BuyMode) => void;
+  onReveal: (id: string, name: string) => void; // ступень только что открылась
 }
 
 interface RowParts {
@@ -109,14 +110,12 @@ export function createGeneratorList(handlers: Handlers) {
 
   const top = document.createElement('div');
   top.className = 'sheet-top';
-
   const handle = document.createElement('button');
   handle.type = 'button';
   handle.className = 'sheet-handle';
   handle.setAttribute('aria-label', 'Развернуть магазин');
   handle.setAttribute('aria-expanded', 'false');
   handle.appendChild(span('sheet-grip'));
-
   const brand = span('sheet-brand', 'Пепельный Круг');
 
   const header = document.createElement('div');
@@ -125,7 +124,6 @@ export function createGeneratorList(handlers: Handlers) {
   incomeBox.append(span('gen-income-label', 'Доход'));
   const incomeEl = span('gen-income', '0.0/с');
   incomeBox.appendChild(incomeEl);
-
   const buyRow = document.createElement('div');
   buyRow.className = 'gen-buy-row';
   buyRow.setAttribute('role', 'group');
@@ -154,8 +152,12 @@ export function createGeneratorList(handlers: Handlers) {
     root.appendChild(parts.button);
     return { def, ...parts };
   });
-
   document.body.appendChild(root);
+
+  // Открытие ступени — награда. Первый проход только запоминает уже открытые,
+  // чтобы загрузка сейва не взорвалась тостами; дальше каждый переход празднуем.
+  const everRevealed = new Set<string>();
+  let revealWatchReady = false;
 
   // Шторка: тянем за ручку вверх — разворачивается, вниз или тап — сворачивается
   let expanded = false;
@@ -230,7 +232,6 @@ export function createGeneratorList(handlers: Handlers) {
   function setText(el: HTMLElement, text: string): void {
     if (el.textContent !== text) el.textContent = text;
   }
-
   function setBar(fill: HTMLElement, fraction: number): void {
     const width = Math.round(Math.min(1, Math.max(0, fraction)) * 100) + '%';
     if (fill.style.width !== width) fill.style.width = width;
@@ -253,14 +254,12 @@ export function createGeneratorList(handlers: Handlers) {
     const visible = gain >= 1 || state.essence > 0 || state.totalThisRun.gte(PRESTIGE_BASE / 50);
     prestige.button.hidden = !visible;
     if (!visible) return;
-
     const now = prestigeMultiplier(state.essence);
     const target = nextEssenceAt(gain + 1);
     setText(prestige.mult, '×' + now.toFixed(1));
     prestige.mult.hidden = false;
     prestige.count.hidden = true;
     prestige.qty.hidden = true;
-
     if (gain >= 1) {
       const after = prestigeMultiplier(state.essence + gain);
       setText(prestige.gain, '+' + gain + ' эссенции');
@@ -288,17 +287,20 @@ export function createGeneratorList(handlers: Handlers) {
     setText(incomeEl, formatRate(incomePerSec(state)) + '/с');
     setBuyButtons(mode);
     updatePrestige(state);
-
     // Общий множитель один на весь список: эссенция и достижения
     const globalMult =
       prestigeMultiplier(state.essence) * achievementMultiplier(state.achievements.length);
-
+    const newlyRevealed: string[] = [];
     let teaserShown = false;
     for (const row of rows) {
       const id = row.def.id;
       const owned = state.generators[id] ?? 0;
-
-      if (!isRevealed(state, id)) {
+      const revealedNow = isRevealed(state, id);
+      if (revealedNow && !everRevealed.has(id)) {
+        everRevealed.add(id);
+        if (revealWatchReady) newlyRevealed.push(id);
+      }
+      if (!revealedNow) {
         if (teaserShown) {
           row.button.hidden = true;
           continue;
@@ -319,7 +321,6 @@ export function createGeneratorList(handlers: Handlers) {
         setBar(row.barFill, state.totalAllTime.div(need).toNumber());
         continue;
       }
-
       const count = purchaseCount(state, id, mode);
       const cost = bulkPrice(id, owned, count);
       const affordable = state.gold.gte(cost);
@@ -330,7 +331,6 @@ export function createGeneratorList(handlers: Handlers) {
         .mul(owned + count)
         .sub(unitIncome(id, owned).mul(owned))
         .mul(globalMult);
-
       row.button.hidden = false;
       row.button.classList.remove('teaser');
       row.button.classList.toggle('locked', !affordable);
@@ -340,7 +340,6 @@ export function createGeneratorList(handlers: Handlers) {
       row.count.hidden = owned === 0;
       setText(row.mult, '×' + milestone.multiplier);
       row.mult.hidden = milestone.multiplier <= 1;
-
       setText(row.gain, '+' + formatRate(delta) + '/с');
       if (affordable) {
         const seconds = delta.gt(0) ? cost.div(delta).toNumber() : Infinity;
@@ -351,13 +350,22 @@ export function createGeneratorList(handlers: Handlers) {
       } else {
         setText(row.note, '· не хватает ' + formatNumber(cost.sub(state.gold)));
       }
-
       setText(row.cost, formatNumber(cost));
       setText(row.qty, '×' + count);
       row.qty.hidden = mode === 1;
       row.bar.hidden = false;
       setBar(row.barFill, affordable ? milestone.fraction : state.gold.div(cost).toNumber());
     }
+    // Одна новая ступень — праздник; несколько сразу (загрузка кода) — тихая синхронизация.
+    if (newlyRevealed.length === 1) {
+      const id = newlyRevealed[0] ?? '';
+      const row = rows.find((item) => item.def.id === id);
+      if (row) {
+        handlers.onReveal(row.def.id, row.def.name);
+        restart(row.button, 'ping');
+      }
+    }
+    revealWatchReady = true;
   }
 
   function focusRow(id: string): void {

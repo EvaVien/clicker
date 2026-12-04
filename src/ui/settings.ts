@@ -1,7 +1,7 @@
 import type { GameState } from '../game/state';
 import { exportCode, importCode } from '../save/save';
 import { formatNumber, formatRate, formatDuration } from '../game/format';
-import { incomePerSec } from '../game/generators';
+import { GENERATORS, incomePerSec } from '../game/generators';
 import { prestigeMultiplier } from '../game/prestige';
 import { ACHIEVEMENTS, achievementMultiplier } from '../game/achievements';
 import { CLOSE_SVG, COPY_SVG, LOCK_SVG, CHECK_SVG } from './icons';
@@ -26,9 +26,10 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-// Прогресс достижения: видно, сколько осталось, а не только «закрыто»
+// Прогресс достижения: видно, сколько осталось, а не только «закрыто».
+// Счётчики — только по известным ступеням, как и в самих достижениях.
 function progressFor(id: string, s: GameState): { fraction: number; label: string } {
-  const owned = Object.values(s.generators);
+  const owned = GENERATORS.map((def) => s.generators[def.id] ?? 0);
   const total = owned.reduce((a, b) => a + b, 0);
   const maxOwned = owned.length ? Math.max(...owned) : 0;
   const kinds = owned.filter((n) => n > 0).length;
@@ -40,19 +41,32 @@ function progressFor(id: string, s: GameState): { fraction: number; label: strin
     case 'first-tap': return pair(s.stats.taps, 1);
     case 'taps-100': return pair(s.stats.taps, 100);
     case 'taps-1000': return pair(s.stats.taps, 1000);
+    case 'taps-10000': return pair(s.stats.taps, 10000);
+    case 'taps-100000': return pair(s.stats.taps, 100000);
     case 'crit-10': return pair(s.stats.crits, 10);
+    case 'crit-100': return pair(s.stats.crits, 100);
     case 'first-buy': return pair(total > 0 ? 1 : 0, 1);
     case 'ten-exile': return pair(s.generators.exile ?? 0, 10);
     case 'hundred-any': return pair(maxOwned, 100);
+    case 'three-hundred-any': return pair(maxOwned, 300);
     case 'rune-1': return pair(s.stats.runes, 1);
     case 'rune-10': return pair(s.stats.runes, 10);
+    case 'rune-50': return pair(s.stats.runes, 50);
+    case 'rune-200': return pair(s.stats.runes, 200);
     case 'ascend-1': return pair(s.ascensions, 1);
     case 'ascend-5': return pair(s.ascensions, 5);
+    case 'ascend-20': return pair(s.ascensions, 20);
     case 'essence-25': return pair(s.essence, 25);
+    case 'essence-100': return pair(s.essence, 100);
+    case 'perk-10': return pair(Object.values(s.perks).reduce((a, b) => a + b, 0), 10);
     case 'all-gens': return pair(kinds, 10);
     case 'time-1h': return {
       fraction: s.stats.playMs / 3600000,
       label: formatDuration(Math.min(s.stats.playMs, 3600000)) + ' / 1 ч',
+    };
+    case 'time-10h': return {
+      fraction: s.stats.playMs / 36000000,
+      label: formatDuration(Math.min(s.stats.playMs, 36000000)) + ' / 10 ч',
     };
     case 'gold-1e6': return {
       fraction: s.totalAllTime.div(1e6).toNumber(),
@@ -61,6 +75,14 @@ function progressFor(id: string, s: GameState): { fraction: number; label: strin
     case 'gold-1e9': return {
       fraction: s.totalAllTime.div(1e9).toNumber(),
       label: formatNumber(s.totalAllTime) + ' / 1.00B',
+    };
+    case 'gold-1e12': return {
+      fraction: s.totalAllTime.div(1e12).toNumber(),
+      label: formatNumber(s.totalAllTime) + ' / 1.00T',
+    };
+    case 'gold-1e15': return {
+      fraction: s.totalAllTime.div(1e15).toNumber(),
+      label: formatNumber(s.totalAllTime) + ' / 1.00Qa',
     };
     default: return { fraction: 0, label: '' };
   }
@@ -194,6 +216,7 @@ export function createSettings(options: SettingsOptions) {
     { id: 'save', node: savePanel },
   ];
   let activeTab: SettingsTab = 'stats';
+
   function selectTab(tab: SettingsTab): void {
     activeTab = tab;
     for (const item of tabButtons) {
@@ -269,7 +292,6 @@ export function createSettings(options: SettingsOptions) {
   function closeSettings(): void {
     overlay.hidden = true;
   }
-
   close.addEventListener('click', closeSettings);
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) closeSettings();
@@ -277,6 +299,7 @@ export function createSettings(options: SettingsOptions) {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !overlay.hidden) closeSettings();
   });
+
   soundRow.addEventListener('click', () => {
     options.onToggleSound();
     refreshSound();
