@@ -4,14 +4,16 @@ import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/600.css';
 import { createScene } from './render/scene';
 import { bindInput } from './render/input';
-import { playTap, playRune, playBuy, playAscend, setMuted } from './audio/synth';
+import { playTap, playRune, playBuy, playAscend, playAchievement, setMuted } from './audio/synth';
 import { createGeneratorList } from './ui/generators';
 import { createSettings } from './ui/settings';
 import { createConfirm } from './ui/confirm';
+import { createToasts } from './ui/toast';
 import { load, save } from './save/save';
 import { tick, tap, tapGain, runeBonus, collectRune } from './game/tick';
 import { buyMany, getBuyMode, nextBuyMode } from './game/generators';
 import { ascend, pendingEssence } from './game/prestige';
+import { checkAchievements } from './game/achievements';
 import { formatNumber } from './game/format';
 import { CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
 
@@ -19,6 +21,7 @@ const LIST_UPDATE_MS = 250;
 
 const scene = createScene();
 const confirmDialog = createConfirm();
+const toasts = createToasts();
 
 // Порядок фиксирован: загрузка (с миграцией) → тик с оффлайн-докруткой → первый кадр
 let state = load(Date.now());
@@ -50,7 +53,7 @@ function toggleSound(): void {
   const muted = state.settings.muted !== true;
   state = { ...state, settings: { ...state.settings, muted } };
   setMuted(muted);
-  save(state); // настройка редкая, поэтому сохраняем сразу
+  save(state);
   list.update(state);
 }
 
@@ -66,10 +69,10 @@ const settings = createSettings({
   onToggleSound: toggleSound,
   confirm: confirmDialog.ask,
   onImport: (imported) => {
-    state = tick(imported, Date.now()); // как при загрузке: доход за время, прошедшее с сохранения
+    state = tick(imported, Date.now());
     setMuted(state.settings.muted === true);
-    shown = ''; // перерисовать главное число
-    shownFloat = ''; // и всплывающую цифру тапа
+    shown = '';
+    shownFloat = '';
     save(state);
     list.update(state);
   },
@@ -78,10 +81,10 @@ const settings = createSettings({
 const list = createGeneratorList({
   onBuy: (id) => {
     const next = buyMany(state, id, getBuyMode(state));
-    const bought = next !== state; // buyMany возвращает то же состояние, если золота не хватило
+    const bought = next !== state;
     state = next;
     if (bought) playBuy();
-     list.update(state);
+    list.update(state);
     return bought;
   },
   onToggleSound: toggleSound,
@@ -99,7 +102,7 @@ const list = createGeneratorList({
         playAscend();
         state = ascend(state, Date.now());
         scene.ascendFeedback();
-        save(state); // вознесение редкое и важное, поэтому сохраняем сразу
+        save(state);
         list.update(state);
       },
     });
@@ -110,7 +113,6 @@ const list = createGeneratorList({
 list.update(state);
 
 bindInput(scene.canvas, (x, y) => {
-  // Сначала проверяем руну: тап по ней — дар, а не обычный тап
   const rune = scene.runeHit(x, y);
   if (rune) {
     const bonus = runeBonus(state);
@@ -120,7 +122,7 @@ bindInput(scene.canvas, (x, y) => {
     return;
   }
   const crit = Math.random() < CRIT_CHANCE;
-  playTap(crit); // звук первым: на нём рука чувствует задержку
+  playTap(crit);
   state = tap(state, crit);
   scene.tapFeedback(x, y, crit);
 });
@@ -131,6 +133,13 @@ function frame(): void {
   state = tick(state, Date.now());
   updateNumber();
   if (now - lastListUpdate >= LIST_UPDATE_MS) {
+    const checked = checkAchievements(state);
+    if (checked.unlocked.length > 0) {
+      state = checked.state;
+      playAchievement();
+      for (const a of checked.unlocked) toasts.show(a.name, a.desc);
+      save(state);
+    }
     list.update(state);
     updateFloatTexts();
     lastListUpdate = now;
@@ -140,7 +149,6 @@ function frame(): void {
 }
 frame();
 
-// Готический шрифт подгружается лениво, после первого кадра.
 requestAnimationFrame(() => {
   document.fonts
     .load('160px UnifrakturMaguntia', '0123456789e.+')

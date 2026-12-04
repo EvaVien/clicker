@@ -1,6 +1,7 @@
 import Decimal from 'break_infinity.js';
 import { SAVE_VERSION } from '../game/constants';
-import { newState, type GameState } from '../game/state';
+import { ACHIEVEMENTS } from '../game/achievements';
+import { newState, type GameState, type GameStats } from '../game/state';
 
 const SAVE_KEY = 'poeclicker.save';
 const CODE_PREFIX = 'CLK1:';
@@ -14,6 +15,8 @@ function serialize(state: GameState): string {
     totalThisRun: state.totalThisRun.toString(),
     essence: state.essence,
     ascensions: state.ascensions,
+    stats: state.stats,
+    achievements: state.achievements,
     lastUpdate: state.lastUpdate,
     settings: state.settings,
   });
@@ -31,16 +34,19 @@ export function save(state: GameState): void {
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
   let data = raw;
   if (data.v === 1) {
-    // v1 → v2: добавлены эссенция и счётчик вознесений
     data = { ...data, v: 2, essence: 0, ascensions: 0 };
   }
   if (data.v === 2) {
-    // v2 → v3: эссенция теперь за забег. Оцениваем забег старого сейва:
-    // вычитаем пороги уже полученной эссенции (старая формула: 1e8 · эссенция³)
     const total = new Decimal(typeof data.totalAllTime === 'string' ? data.totalAllTime : '0');
     const essence = typeof data.essence === 'number' ? data.essence : 0;
     const run = total.sub(new Decimal(1e8).mul(Math.pow(essence, 3)));
     data = { ...data, v: 3, totalThisRun: (run.gt(0) ? run : new Decimal(0)).toString() };
+  }
+  if (data.v === 3) {
+    data = { ...data, v: 4, stats: { taps: 0, crits: 0, runes: 0, playMs: 0 } };
+  }
+  if (data.v === 4) {
+    data = { ...data, v: 5, achievements: [] };
   }
   return data.v === SAVE_VERSION ? data : null;
 }
@@ -66,8 +72,26 @@ function cleanGenerators(value: unknown): Record<string, number> {
   return result;
 }
 
-// Разбирает текст сейва. null, если он повреждён или неизвестной версии.
-// Всё, что приходит из текста (в том числе из чужого кода), проверяется и очищается.
+function cleanStats(value: unknown): GameStats {
+  const raw = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  return {
+    taps: cleanCount(raw.taps),
+    crits: cleanCount(raw.crits),
+    runes: cleanCount(raw.runes),
+    playMs: typeof raw.playMs === 'number' && Number.isFinite(raw.playMs) && raw.playMs >= 0 ? raw.playMs : 0,
+  };
+}
+
+function cleanAchievements(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const known = new Set(ACHIEVEMENTS.map((a) => a.id));
+  const out: string[] = [];
+  for (const v of value) {
+    if (typeof v === 'string' && known.has(v) && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
 function parseSave(text: string): GameState | null {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -95,6 +119,8 @@ function parseSave(text: string): GameState | null {
       totalThisRun,
       essence: cleanCount(raw.essence),
       ascensions: cleanCount(raw.ascensions),
+      stats: cleanStats(raw.stats),
+      achievements: cleanAchievements(raw.achievements),
       lastUpdate,
       settings,
     };
@@ -109,7 +135,6 @@ export function load(now: number): GameState {
     if (text === null) return newState(now);
     const state = parseSave(text);
     if (state) return state;
-    // Сейв есть, но не читается: перед тем как начать заново, сохраняем его копию
     localStorage.setItem(SAVE_KEY + '.backup', text);
     return newState(now);
   } catch {
@@ -130,12 +155,10 @@ function fromBase64(code: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-// Код сохранения: префикс и сам сейв в base64, чтобы его удобно копировать одной строкой
 export function exportCode(state: GameState): string {
   return CODE_PREFIX + toBase64(serialize(state));
 }
 
-// null, если код не распознан
 export function importCode(code: string): GameState | null {
   try {
     const clean = code.replace(/\s+/g, '');

@@ -144,3 +144,23 @@ export function playAscend(): void {
     osc.stop(t + delay + 0.65);
   }
 }
+// Звук достижения: короткий двухнотный перезвон
+const ACH_VOLUME = 0.3;
+export function playAchievement(): void {
+  if (muted || !ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime;
+  const notes: [number, number][] = [[880, 0], [1174, 0.1]];
+  for (const [freq, delay] of notes) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t + delay);
+    gain.gain.exponentialRampToValueAtTime(ACH_VOLUME, t + delay + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + delay + 0.4);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t + delay);
+    osc.stop(t + delay + 0.45);
+  }
+}

@@ -1,4 +1,4 @@
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 5;
 export const SAVE_INTERVAL_MS = 10_000;
 export const PRICE_GROWTH = 1.15;
 export const TAP_GOLD = 1;
@@ -23,3 +23,5 @@ export const PRESTIGE_BONUS = 0.2; // каждая эссенция даёт +20
 // Блуждающая руна: бонус = столько секунд дохода, но не меньше минимума
 export const RUNE_BONUS_SECONDS = 45;
 export const RUNE_MIN_BONUS = 50;
+// Достижения: каждое открытое даёт +2% к доходу навсегда
+export const ACHIEVEMENT_BONUS = 0.02;

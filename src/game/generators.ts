@@ -1,6 +1,7 @@
 import Decimal from 'break_infinity.js';
 import { MILESTONES, PRICE_GROWTH, REVEAL_FRACTION } from './constants';
 import { prestigeMultiplier } from './prestige';
+import { achievementMultiplier } from './achievements';
 import type { GameState } from './state';
 
 export interface GeneratorDef {
@@ -118,7 +119,7 @@ export function incomePerSec(state: GameState): Decimal {
     const owned = state.generators[def.id] ?? 0;
     if (owned > 0) total = total.add(unitIncome(def.id, owned).mul(owned));
   }
-  return total.mul(prestigeMultiplier(state.essence));
+  return total.mul(prestigeMultiplier(state.essence)).mul(achievementMultiplier(state.achievements.length));
 }
 
 // Открыта ли строка: первый генератор всегда, остальные когда куплены или собрана часть их цены.

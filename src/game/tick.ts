@@ -7,11 +7,14 @@ import type { GameState } from './state';
 export function tick(state: GameState, now: number): GameState {
   const seconds = Math.max(0, (now - state.lastUpdate) / 1000);
   const earned = incomePerSec(state).mul(seconds);
+  // Время в игре считаем только пока вкладка жива: оффлайн-скачок не должен попадать в счётчик
+  const playedMs = Math.min(seconds, 0.25) * 1000;
   return {
     ...state,
     gold: state.gold.add(earned),
     totalAllTime: state.totalAllTime.add(earned),
     totalThisRun: state.totalThisRun.add(earned),
+    stats: { ...state.stats, playMs: state.stats.playMs + playedMs },
     lastUpdate: now,
   };
 }
@@ -30,6 +33,11 @@ export function tap(state: GameState, crit = false): GameState {
     gold: state.gold.add(gain),
     totalAllTime: state.totalAllTime.add(gain),
     totalThisRun: state.totalThisRun.add(gain),
+    stats: {
+      ...state.stats,
+      taps: state.stats.taps + 1,
+      crits: state.stats.crits + (crit ? 1 : 0),
+    },
   };
 }
 
@@ -47,5 +55,6 @@ export function collectRune(state: GameState): GameState {
     gold: state.gold.add(gain),
     totalAllTime: state.totalAllTime.add(gain),
     totalThisRun: state.totalThisRun.add(gain),
+    stats: { ...state.stats, runes: state.stats.runes + 1 },
   };
 }

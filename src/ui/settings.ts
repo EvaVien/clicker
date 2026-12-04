@@ -1,6 +1,8 @@
 import type { GameState } from '../game/state';
 import { exportCode, importCode } from '../save/save';
-import { formatNumber } from '../game/format';
+import { formatNumber, formatDuration } from '../game/format';
+import { prestigeMultiplier } from '../game/prestige';
+import { ACHIEVEMENTS, achievementMultiplier } from '../game/achievements';
 import type { ConfirmRequest } from './confirm';
 
 interface SettingsOptions {
@@ -21,7 +23,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-// Окно настроек поверх игры: звук и резервная копия сохранения
+// Окно настроек поверх игры: звук, летопись, достижения и резервная копия
 export function createSettings(options: SettingsOptions) {
   const overlay = el('div', '');
   overlay.id = 'settings';
@@ -37,6 +39,56 @@ export function createSettings(options: SettingsOptions) {
 
   const soundButton = el('button', 'settings-btn');
   soundButton.type = 'button';
+
+  const statsTitle = el('div', 'settings-section', 'Летопись круга');
+  const statsBox = el('div', 'settings-stats');
+  function statRow(label: string): HTMLElement {
+    const row = el('div', 'settings-stat');
+    row.append(el('span', 'settings-stat-label', label));
+    const value = el('span', 'settings-stat-value', '—');
+    row.append(value);
+    statsBox.append(row);
+    return value;
+  }
+  const statTotal = statRow('Всего собрано');
+  const statRun = statRow('За этот забег');
+  const statTaps = statRow('Тапов');
+  const statCrits = statRow('Критов');
+  const statRunes = statRow('Рун поймано');
+  const statAscensions = statRow('Вознесений');
+  const statEssence = statRow('Эссенция');
+  const statTime = statRow('Время в игре');
+
+  function refreshStats(): void {
+    const s = options.getState();
+    statTotal.textContent = formatNumber(s.totalAllTime);
+    statRun.textContent = formatNumber(s.totalThisRun);
+    statTaps.textContent = String(s.stats.taps);
+    statCrits.textContent = String(s.stats.crits);
+    statRunes.textContent = String(s.stats.runes);
+    statAscensions.textContent = String(s.ascensions);
+    statEssence.textContent = s.essence + ' (×' + prestigeMultiplier(s.essence).toFixed(1) + ')';
+    statTime.textContent = formatDuration(s.stats.playMs);
+  }
+
+  const achTitle = el('div', 'settings-section', 'Достижения');
+  const achBox = el('div', 'settings-ach');
+  const achCells = ACHIEVEMENTS.map((a) => {
+    const cell = el('div', 'settings-ach-cell');
+    cell.append(el('span', 'settings-ach-name', a.name));
+    cell.title = a.desc;
+    achBox.append(cell);
+    return { id: a.id, cell };
+  });
+  const achLine = el('p', 'settings-text', '');
+
+  function refreshAchievements(): void {
+    const s = options.getState();
+    for (const c of achCells) c.cell.classList.toggle('open', s.achievements.includes(c.id));
+    achLine.textContent =
+      'Открыто ' + s.achievements.length + ' из ' + ACHIEVEMENTS.length +
+      ' · бонус к доходу ×' + achievementMultiplier(s.achievements.length).toFixed(2);
+  }
 
   const backupTitle = el('div', 'settings-section', 'Резервная копия');
   const backupText = el(
@@ -59,8 +111,8 @@ export function createSettings(options: SettingsOptions) {
   const status = el('p', 'settings-status');
 
   card.append(
-    head, soundButton, backupTitle, backupText, codeBox, copyButton,
-    restoreText, inputBox, importButton, status
+    head, soundButton, statsTitle, statsBox, achTitle, achBox, achLine,
+    backupTitle, backupText, codeBox, copyButton, restoreText, inputBox, importButton, status
   );
   overlay.appendChild(card);
   document.body.appendChild(overlay);
@@ -79,6 +131,8 @@ export function createSettings(options: SettingsOptions) {
     inputBox.value = '';
     setStatus('');
     refreshSound();
+    refreshStats();
+    refreshAchievements();
     overlay.hidden = false;
   }
 
@@ -109,7 +163,6 @@ export function createSettings(options: SettingsOptions) {
       codeBox.select();
       setStatus('Автоматически скопировать не вышло: код выделен, скопируй его вручную.');
     }
-    // Просим браузер хранить данные постоянно, чтобы их не вычищали при нехватке места
     Promise.resolve(navigator.storage?.persist?.()).catch(() => {});
   });
 
@@ -131,6 +184,8 @@ export function createSettings(options: SettingsOptions) {
         inputBox.value = '';
         codeBox.value = exportCode(options.getState());
         refreshSound();
+        refreshStats();
+        refreshAchievements();
         setStatus('Прогресс загружен.');
       },
     });
