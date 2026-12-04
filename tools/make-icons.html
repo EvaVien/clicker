@@ -15,8 +15,8 @@
 <button id="go">Скачать все три файла</button>
 
 <script>
-  // Золотой ромб на тёмном фоне. Символ лежит в центре (внутри 80% площади),
-  // поэтому иконка не обрежется на телефонах с круглыми и скруглёнными масками.
+  // Золотое кольцо с руной Дагаз на тёмном фоне. Всё лежит внутри центральных 80% площади,
+  // поэтому иконка не обрезается круглыми и скруглёнными масками телефонов.
   function draw(size) {
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -28,31 +28,43 @@
     ctx.fillRect(0, 0, size, size);
 
     const glow = ctx.createRadialGradient(c, c, 0, c, c, size * 0.42);
-    glow.addColorStop(0, 'rgba(212, 175, 58, 0.35)');
+    glow.addColorStop(0, 'rgba(212, 175, 58, 0.30)');
     glow.addColorStop(1, 'rgba(212, 175, 58, 0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, size, size);
 
-    function diamond(r) {
-      ctx.beginPath();
-      ctx.moveTo(c, c - r);
-      ctx.lineTo(c + r, c);
-      ctx.lineTo(c, c + r);
-      ctx.lineTo(c - r, c);
-      ctx.closePath();
-    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
-    diamond(size * 0.27);
-    ctx.lineWidth = size * 0.03;
+    // Внешнее кольцо
     ctx.strokeStyle = '#d4af3a';
+    ctx.lineWidth = size * 0.028;
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.31, 0, Math.PI * 2);
     ctx.stroke();
 
-    diamond(size * 0.15);
-    const fill = ctx.createLinearGradient(c - size * 0.15, c - size * 0.15, c + size * 0.15, c + size * 0.15);
-    fill.addColorStop(0, '#f0d878');
-    fill.addColorStop(1, '#b8902a');
-    ctx.fillStyle = fill;
-    ctx.fill();
+    // Внутреннее тонкое кольцо
+    ctx.lineWidth = size * 0.01;
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.255, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Руна Дагаз: две вертикали и скрещенные диагонали
+    const w = size * 0.1;
+    const h = size * 0.13;
+    const gold = ctx.createLinearGradient(c, c - h, c, c + h);
+    gold.addColorStop(0, '#f0d878');
+    gold.addColorStop(1, '#b8902a');
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = size * 0.034;
+    ctx.beginPath();
+    ctx.moveTo(c - w, c - h); ctx.lineTo(c - w, c + h);
+    ctx.moveTo(c + w, c - h); ctx.lineTo(c + w, c + h);
+    ctx.moveTo(c - w, c - h); ctx.lineTo(c + w, c + h);
+    ctx.moveTo(c + w, c - h); ctx.lineTo(c - w, c + h);
+    ctx.stroke();
 
     return canvas;
   }

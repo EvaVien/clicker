@@ -71,11 +71,11 @@ const list = createGeneratorList({
   onAscend: () => {
     const gain = pendingEssence(state);
     if (gain < 1) return;
-    const ok = window.confirm(
-      'Вознесение\n\n' +
-        'Золото и все генераторы будут сброшены.\n' +
-        'Эссенция: +' + gain + ' (всего ' + (state.essence + gain) + '). Она навсегда увеличит доход.\n\n' +
-        'Продолжить?'
+        const ok = window.confirm(
+      'Круг угаснет.\n\n' +
+        'Золото и всё построенное будет утрачено.\n' +
+        'Эссенция: +' + gain + ' (всего ' + (state.essence + gain) + ') навсегда усилит доход.\n\n' +
+        'Вознестись?'
     );
     if (!ok) return;
     state = ascend(state, Date.now());

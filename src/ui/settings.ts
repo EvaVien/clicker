@@ -70,7 +70,7 @@ export function createSettings(options: SettingsOptions) {
 
   function refreshSound(): void {
     soundButton.textContent =
-      options.getState().settings.muted === true ? 'Звук: выкл' : 'Звук: вкл';
+    options.getState().settings.muted === true ? 'Голос круга: тишина' : 'Голос круга: звучит';
   }
 
   function openSettings(): void {

@@ -215,7 +215,7 @@ export function createGeneratorList(handlers: Handlers) {
         row.button.hidden = false;
         row.button.classList.add('teaser', 'locked');
         setText(row.name, '???');
-        setText(row.info, 'Ещё не открыто');
+        setText(row.info, 'Сокрыто');
         setText(row.cost, formatNumber(price(id, owned)));
         continue;
       }
