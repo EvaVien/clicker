@@ -234,6 +234,7 @@ export function createScene() {
   let ringActivity = 0;
   let ringPulseStart = -1e9;
   let ringFlashStart = -1e9;
+  let ascendGlowStart = -1e9;
   let lastRenderNow = 0;
   let ringSize = 0;
 
@@ -314,15 +315,134 @@ export function createScene() {
     root.add(mesh);
     embers.push({ mesh, material, bornAt: -1, life: 1, x0: 0, y0: 0, rise: 0, sway: 0, phase: 0, size: 0 });
   }
+    // Блуждающая руна: редкий дар, проплывающий по сцене. Тап по ней — крупный бонус.
+  const RUNE_LIFE_MS = 11000;
+  const RUNE_SIZE_PX = IS_MOBILE ? 64 : 72;
+  const RUNE_HIT_PX = 52;
+  const RUNE_GAP_MIN_MS = 75000;
+  const RUNE_GAP_MAX_MS = 150000;
+  const runeCanvas = document.createElement('canvas');
+  runeCanvas.width = 128;
+  runeCanvas.height = 128;
+  const runeCtx = runeCanvas.getContext('2d')!;
+  runeCtx.translate(64, 64);
+  runeCtx.scale(1.35, 1.35);
+  runeCtx.strokeStyle = '#ffffff';
+  runeCtx.lineCap = 'round';
+  runeCtx.lineWidth = 7;
+  drawRune(runeCtx, 2); // Гебо: крест-дар
+  const runeTexture = new THREE.CanvasTexture(runeCanvas);
+  runeTexture.colorSpace = THREE.SRGBColorSpace;
+  const runeMaterial = new THREE.MeshBasicMaterial({
+    map: runeTexture,
+    color: GOLD,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const runeMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), runeMaterial);
+  runeMesh.position.z = 0.15;
+  runeMesh.visible = false;
+  root.add(runeMesh);
+  let runeActive = false;
+  let runeBornAt = 0;
+  let runeNextAt = performance.now() + 40000 + Math.random() * 30000;
+  let runeDir = 1;
+  let runeYFrac = 0.5;
+  let runePhase = 0;
+  const bonusText = createTextTexture(512, 128, 90);
+
+  function updateRune(now: number): void {
+    if (!runeActive) {
+      if (now < runeNextAt) return;
+      runeActive = true;
+      runeBornAt = now;
+      runeDir = Math.random() < 0.5 ? 1 : -1;
+      runeYFrac = 0.25 + Math.random() * 0.55;
+      runePhase = Math.random() * Math.PI * 2;
+      runeMesh.visible = true;
+    }
+    const t = (now - runeBornAt) / RUNE_LIFE_MS;
+    if (t >= 1) {
+      runeActive = false;
+      runeMesh.visible = false;
+      runeNextAt = now + RUNE_GAP_MIN_MS + Math.random() * (RUNE_GAP_MAX_MS - RUNE_GAP_MIN_MS);
+      return;
+    }
+    const span = w + 120;
+    const x = runeDir > 0 ? -w / 2 - 60 + span * t : w / 2 + 60 - span * t;
+    const free = h * (1 - listFraction);
+    const y = -h / 2 + h * listFraction + free * runeYFrac + Math.sin(t * Math.PI * 3 + runePhase) * 22;
+    runeMesh.position.set(x, y, 0.15);
+    const size = RUNE_SIZE_PX * (1 + 0.07 * Math.sin(now * 0.004));
+    runeMesh.scale.set(size, size, 1);
+    runeMaterial.opacity =
+      Math.min(t / 0.1, 1) * Math.min((1 - t) / 0.15, 1) * (0.75 + 0.2 * Math.sin(now * 0.005));
+  }
+
+  // Попал ли тап по руне. Если да — гасит её и возвращает её экранные координаты.
+  function runeHit(x: number, y: number): { x: number; y: number } | null {
+    if (!runeActive) return null;
+    const dx = x - w / 2 - runeMesh.position.x;
+    const dy = h / 2 - y - runeMesh.position.y;
+    if (dx * dx + dy * dy > RUNE_HIT_PX * RUNE_HIT_PX) return null;
+    runeActive = false;
+    runeMesh.visible = false;
+    runeNextAt = performance.now() + RUNE_GAP_MIN_MS + Math.random() * (RUNE_GAP_MAX_MS - RUNE_GAP_MIN_MS);
+    return { x: runeMesh.position.x + w / 2, y: h / 2 - runeMesh.position.y };
+  }
+
+  // Отклик на сбор руны: крупная цифра, сноп искр, тряска и вспышка кольца
+  function bonusFeedback(x: number, y: number, text: string): void {
+    const now = performance.now();
+    bonusText.set(text);
+    const floater = floaters.find((item) => item.bornAt < 0);
+    if (floater) {
+      floater.bornAt = now;
+      floater.startY = h / 2 - y + 40;
+      floater.material.map = bonusText.texture;
+      floater.material.opacity = 1;
+      floater.mesh.scale.set(256, 128, 1);
+      floater.mesh.position.x = x - w / 2;
+      floater.mesh.position.y = floater.startY;
+      floater.mesh.visible = true;
+    }
+    emitSparks(x - w / 2, h / 2 - y, 16, now);
+    const amplitude = SHAKE_MIN_PX + Math.random() * (SHAKE_MAX_PX - SHAKE_MIN_PX);
+    const angle = Math.random() * Math.PI * 2;
+    shakeX = Math.cos(angle) * amplitude;
+    shakeY = Math.sin(angle) * amplitude;
+    shakeStart = now;
+    ringFlashStart = now;
+    popStart = now;
+  }
+
+  // Ритуал вознесения: кольцо горит ~секунду и раскручивается, сноп искр из центра, тряска
+  function ascendFeedback(): void {
+    const now = performance.now();
+    ascendGlowStart = now;
+    ringFlashStart = now;
+    ringPulseStart = now;
+    ringActivity = 1;
+    popStart = now;
+    emitSparks(0, focus.position.y, IS_MOBILE ? 24 : 36, now, true);
+    const angle = Math.random() * Math.PI * 2;
+    shakeX = Math.cos(angle) * SHAKE_MAX_PX;
+    shakeY = Math.sin(angle) * SHAKE_MAX_PX;
+    shakeStart = now;
+  }
+
   // Всё золотое (число, "+1", искры) переезжает в glow-слой: только оно светится
     root.traverse((object) => object.layers.set(GLOW_LAYER));
   // px, py: точка вылета в координатах сцены
-  function emitSparks(px: number, py: number, count: number, now: number): void {
+  function emitSparks(px: number, py: number, count: number, now: number, radial = false): void {
     let emitted = 0;
     for (const p of particles) {
       if (emitted >= count) break;
       if (p.bornAt >= 0) continue; // занята, ищем свободную
-      const angle = Math.PI / 9 + Math.random() * ((Math.PI * 7) / 9); // веер вверх
+      const angle = radial
+        ? Math.random() * Math.PI * 2 // во все стороны: ритуал вознесения
+        : Math.PI / 9 + Math.random() * ((Math.PI * 7) / 9); // веер вверх
       const speed = SPARK_SPEED_MIN + Math.random() * (SPARK_SPEED_MAX - SPARK_SPEED_MIN);
       p.bornAt = now;
       p.x0 = px;
@@ -408,7 +528,10 @@ export function createScene() {
     ringMesh.scale.set(ringSize * ringPulse, ringSize * ringPulse, 1);
     const flashT = Math.min((now - ringFlashStart) / 260, 1);
     const flash = (1 - flashT) * (1 - flashT);
-    ringMaterial.opacity = 0.32 + 0.08 * Math.sin(now * 0.0015) + ringActivity * 0.1 + flash * 0.45;
+        const ascendT = Math.min((now - ascendGlowStart) / 900, 1);
+    const ascendGlow = (1 - ascendT) * (1 - ascendT);
+    ringMaterial.opacity =
+      0.32 + 0.08 * Math.sin(now * 0.0015) + ringActivity * 0.1 + flash * 0.45 + ascendGlow * 0.6;
 
     // Тлеющие искры: поднимаются от верхней границы списка, покачиваются и гаснут
     for (const ember of embers) {
@@ -464,6 +587,7 @@ export function createScene() {
       p.material.opacity = 1 - t;
     }
 
+    updateRune(now);
     post.render(scene, camera, now);
   }
 
@@ -473,6 +597,9 @@ export function createScene() {
     setFloatText: floatText.set,
     setCritFloatText: critFloatText.set,
     tapFeedback,
+    runeHit,
+    bonusFeedback,
+    ascendFeedback,
     render,
   };
 }

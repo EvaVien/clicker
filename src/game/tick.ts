@@ -1,5 +1,5 @@
 import Decimal from 'break_infinity.js';
-import { CRIT_MULT, TAP_GOLD, TAP_INCOME_FRACTION } from './constants';
+import { CRIT_MULT, TAP_GOLD, TAP_INCOME_FRACTION, RUNE_BONUS_SECONDS, RUNE_MIN_BONUS } from './constants';
 import { incomePerSec } from './generators';
 import type { GameState } from './state';
 
@@ -25,6 +25,23 @@ export function tapGain(state: GameState): Decimal {
 
 export function tap(state: GameState, crit = false): GameState {
   const gain = tapGain(state).mul(crit ? CRIT_MULT : 1);
+  return {
+    ...state,
+    gold: state.gold.add(gain),
+    totalAllTime: state.totalAllTime.add(gain),
+    totalThisRun: state.totalThisRun.add(gain),
+  };
+}
+
+// Бонус блуждающей руны: секунды дохода, но не меньше минимума (работает и в начале игры)
+export function runeBonus(state: GameState): Decimal {
+  const fromIncome = incomePerSec(state).mul(RUNE_BONUS_SECONDS);
+  const min = new Decimal(RUNE_MIN_BONUS);
+  return fromIncome.gt(min) ? fromIncome : min;
+}
+
+export function collectRune(state: GameState): GameState {
+  const gain = runeBonus(state);
   return {
     ...state,
     gold: state.gold.add(gain),

@@ -20,3 +20,6 @@ export const REVEAL_FRACTION = 0.5;
 export const PRESTIGE_BASE = 1e9;  // столько золота за забег = PRESTIGE_GAIN эссенции
 export const PRESTIGE_GAIN = 5;    // первое полноценное вознесение ≈ ×2 к доходу
 export const PRESTIGE_BONUS = 0.2; // каждая эссенция даёт +20% к доходу навсегда
+// Блуждающая руна: бонус = столько секунд дохода, но не меньше минимума
+export const RUNE_BONUS_SECONDS = 45;
+export const RUNE_MIN_BONUS = 50;

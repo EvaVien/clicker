@@ -4,12 +4,12 @@ import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/600.css';
 import { createScene } from './render/scene';
 import { bindInput } from './render/input';
-import { playTap, setMuted } from './audio/synth';
+import { playTap, playRune, playBuy, playAscend, setMuted } from './audio/synth';
 import { createGeneratorList } from './ui/generators';
 import { createSettings } from './ui/settings';
 import { createConfirm } from './ui/confirm';
 import { load, save } from './save/save';
-import { tick, tap, tapGain } from './game/tick';
+import { tick, tap, tapGain, runeBonus, collectRune } from './game/tick';
 import { buyMany, getBuyMode, nextBuyMode } from './game/generators';
 import { ascend, pendingEssence } from './game/prestige';
 import { formatNumber } from './game/format';
@@ -80,7 +80,8 @@ const list = createGeneratorList({
     const next = buyMany(state, id, getBuyMode(state));
     const bought = next !== state; // buyMany возвращает то же состояние, если золота не хватило
     state = next;
-    list.update(state);
+    if (bought) playBuy();
+     list.update(state);
     return bought;
   },
   onToggleSound: toggleSound,
@@ -95,7 +96,9 @@ const list = createGeneratorList({
       okLabel: 'Вознестись',
       cancelLabel: 'Остаться',
       onOk: () => {
+        playAscend();
         state = ascend(state, Date.now());
+        scene.ascendFeedback();
         save(state); // вознесение редкое и важное, поэтому сохраняем сразу
         list.update(state);
       },
@@ -107,6 +110,15 @@ const list = createGeneratorList({
 list.update(state);
 
 bindInput(scene.canvas, (x, y) => {
+  // Сначала проверяем руну: тап по ней — дар, а не обычный тап
+  const rune = scene.runeHit(x, y);
+  if (rune) {
+    const bonus = runeBonus(state);
+    state = collectRune(state);
+    playRune();
+    scene.bonusFeedback(rune.x, rune.y, '+' + formatNumber(bonus));
+    return;
+  }
   const crit = Math.random() < CRIT_CHANCE;
   playTap(crit); // звук первым: на нём рука чувствует задержку
   state = tap(state, crit);
