@@ -1,5 +1,5 @@
 import Decimal from 'break_infinity.js';
-import { CRIT_MULT, TAP_GOLD } from './constants';
+import { CRIT_MULT, TAP_GOLD, TAP_INCOME_FRACTION } from './constants';
 import { incomePerSec } from './generators';
 import type { GameState } from './state';
 
@@ -11,15 +11,24 @@ export function tick(state: GameState, now: number): GameState {
     ...state,
     gold: state.gold.add(earned),
     totalAllTime: state.totalAllTime.add(earned),
+    totalThisRun: state.totalThisRun.add(earned),
     lastUpdate: now,
   };
 }
 
+// Тап даёт долю дохода/с, но не меньше TAP_GOLD
+export function tapGain(state: GameState): Decimal {
+  const fromIncome = incomePerSec(state).mul(TAP_INCOME_FRACTION);
+  const min = new Decimal(TAP_GOLD);
+  return fromIncome.gt(min) ? fromIncome : min;
+}
+
 export function tap(state: GameState, crit = false): GameState {
-  const gain = new Decimal(crit ? TAP_GOLD * CRIT_MULT : TAP_GOLD);
+  const gain = tapGain(state).mul(crit ? CRIT_MULT : 1);
   return {
     ...state,
     gold: state.gold.add(gain),
     totalAllTime: state.totalAllTime.add(gain),
+    totalThisRun: state.totalThisRun.add(gain),
   };
 }

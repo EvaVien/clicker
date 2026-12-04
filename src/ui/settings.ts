@@ -1,11 +1,13 @@
 import type { GameState } from '../game/state';
 import { exportCode, importCode } from '../save/save';
 import { formatNumber } from '../game/format';
+import type { ConfirmRequest } from './confirm';
 
 interface SettingsOptions {
   getState: () => GameState;
   onToggleSound: () => void;
   onImport: (state: GameState) => void;
+  confirm: (request: ConfirmRequest) => void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -26,7 +28,6 @@ export function createSettings(options: SettingsOptions) {
   overlay.hidden = true;
 
   const card = el('div', 'settings-card');
-
   const head = el('div', 'settings-head');
   const title = el('h2', 'settings-title', 'Настройки');
   const close = el('button', 'settings-close', '×');
@@ -70,7 +71,7 @@ export function createSettings(options: SettingsOptions) {
 
   function refreshSound(): void {
     soundButton.textContent =
-    options.getState().settings.muted === true ? 'Голос круга: тишина' : 'Голос круга: звучит';
+      options.getState().settings.muted === true ? 'Голос круга: тишина' : 'Голос круга: звучит';
   }
 
   function openSettings(): void {
@@ -87,7 +88,7 @@ export function createSettings(options: SettingsOptions) {
 
   close.addEventListener('click', closeSettings);
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) closeSettings(); // тап по затемнению закрывает окно
+    if (e.target === overlay) closeSettings();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !overlay.hidden) closeSettings();
@@ -118,17 +119,21 @@ export function createSettings(options: SettingsOptions) {
       setStatus('Код не распознан. Проверь, что он скопирован целиком.');
       return;
     }
-    const ok = window.confirm(
-      'Заменить текущий прогресс сохранением из кода?\n\n' +
+    options.confirm({
+      title: 'Заменить прогресс?',
+      rune: 'vault',
+      text:
         'В коде: золото ' + formatNumber(imported.gold) + ', эссенция ' + imported.essence + '.\n' +
-        'Текущий прогресс будет потерян.'
-    );
-    if (!ok) return;
-    options.onImport(imported);
-    inputBox.value = '';
-    codeBox.value = exportCode(options.getState());
-    refreshSound();
-    setStatus('Прогресс загружен.');
+        'Текущий прогресс будет потерян.',
+      okLabel: 'Загрузить',
+      onOk: () => {
+        options.onImport(imported);
+        inputBox.value = '';
+        codeBox.value = exportCode(options.getState());
+        refreshSound();
+        setStatus('Прогресс загружен.');
+      },
+    });
   });
 
   return { open: openSettings };

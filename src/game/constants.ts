@@ -1,7 +1,10 @@
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_INTERVAL_MS = 10_000;
 export const PRICE_GROWTH = 1.15;
 export const TAP_GOLD = 1;
+
+// Тап даёт 5% дохода в секунду (но не меньше TAP_GOLD) — кликер остаётся кликером
+export const TAP_INCOME_FRACTION = 0.05;
 
 // Крит решается снаружи (в main.ts), чтобы game/ оставался чистым и тестируемым
 export const CRIT_CHANCE = 0.1;
@@ -13,7 +16,7 @@ export const MILESTONES = [10, 25, 50, 100, 150, 200];
 // Строка генератора открывается, когда за всё время собрано столько долей его цены
 export const REVEAL_FRACTION = 0.5;
 
-
-// Вознесение: эссенция считается от totalAllTime (всего собрано за всё время)
-export const PRESTIGE_BASE = 1e8 // при таком totalAllTime положена 1 эссенция
+// Вознесение: эссенция считается от золота, собранного за текущий забег (totalThisRun)
+export const PRESTIGE_BASE = 1e9;  // столько золота за забег = PRESTIGE_GAIN эссенции
+export const PRESTIGE_GAIN = 5;    // первое полноценное вознесение ≈ ×2 к доходу
 export const PRESTIGE_BONUS = 0.2; // каждая эссенция даёт +20% к доходу навсегда

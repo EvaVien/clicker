@@ -11,6 +11,7 @@ function serialize(state: GameState): string {
     gold: state.gold.toString(),
     generators: state.generators,
     totalAllTime: state.totalAllTime.toString(),
+    totalThisRun: state.totalThisRun.toString(),
     essence: state.essence,
     ascensions: state.ascensions,
     lastUpdate: state.lastUpdate,
@@ -32,6 +33,14 @@ function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
   if (data.v === 1) {
     // v1 → v2: добавлены эссенция и счётчик вознесений
     data = { ...data, v: 2, essence: 0, ascensions: 0 };
+  }
+  if (data.v === 2) {
+    // v2 → v3: эссенция теперь за забег. Оцениваем забег старого сейва:
+    // вычитаем пороги уже полученной эссенции (старая формула: 1e8 · эссенция³)
+    const total = new Decimal(typeof data.totalAllTime === 'string' ? data.totalAllTime : '0');
+    const essence = typeof data.essence === 'number' ? data.essence : 0;
+    const run = total.sub(new Decimal(1e8).mul(Math.pow(essence, 3)));
+    data = { ...data, v: 3, totalThisRun: (run.gt(0) ? run : new Decimal(0)).toString() };
   }
   return data.v === SAVE_VERSION ? data : null;
 }
@@ -68,8 +77,9 @@ function parseSave(text: string): GameState | null {
 
     const gold = parseBig(raw.gold);
     const totalAllTime = parseBig(raw.totalAllTime);
+    const totalThisRun = parseBig(raw.totalThisRun);
     const lastUpdate = raw.lastUpdate;
-    if (!gold || !totalAllTime || typeof lastUpdate !== 'number' || !Number.isFinite(lastUpdate)) {
+    if (!gold || !totalAllTime || !totalThisRun || typeof lastUpdate !== 'number' || !Number.isFinite(lastUpdate)) {
       return null;
     }
     const settings =
@@ -82,6 +92,7 @@ function parseSave(text: string): GameState | null {
       gold,
       generators: cleanGenerators(raw.generators),
       totalAllTime,
+      totalThisRun,
       essence: cleanCount(raw.essence),
       ascensions: cleanCount(raw.ascensions),
       lastUpdate,

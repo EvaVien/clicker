@@ -168,12 +168,12 @@ export function createGeneratorList(handlers: Handlers) {
 
   function updatePrestige(state: GameState): void {
     const gain = pendingEssence(state);
-    const visible = gain >= 1 || state.essence > 0 || state.totalAllTime.gte(PRESTIGE_BASE / 10);
+    const visible = gain >= 1 || state.essence > 0 || state.totalThisRun.gte(PRESTIGE_BASE / 50);
     prestige.button.hidden = !visible;
     if (!visible) return;
 
     const now = prestigeMultiplier(state.essence);
-    const target = nextEssenceAt(state.essence);
+    const target = nextEssenceAt(gain + 1);
     if (gain >= 1) {
       const after = prestigeMultiplier(state.essence + gain);
       setText(
@@ -185,12 +185,12 @@ export function createGeneratorList(handlers: Handlers) {
     } else {
       setText(
         prestige.info,
-        'Эссенция: ' + state.essence + ' (×' + now.toFixed(1) + ') · нужно всего: ' + formatNumber(target)
+        'Эссенция: ' + state.essence + ' (×' + now.toFixed(1) + ') · нужно за забег: ' + formatNumber(target)
       );
       setText(prestige.cost, '—');
     }
     prestige.button.classList.toggle('locked', gain < 1);
-    setBar(prestige.barFill, state.totalAllTime.div(target).toNumber());
+    setBar(prestige.barFill, state.totalThisRun.div(target).toNumber());
   }
 
   function update(state: GameState): void {

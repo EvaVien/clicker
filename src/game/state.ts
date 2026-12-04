@@ -6,6 +6,7 @@ export interface GameState {
   gold: Decimal;
   generators: Record<string, number>;
   totalAllTime: Decimal;
+  totalThisRun: Decimal; // золото за текущий забег, сбрасывается при вознесении
   essence: number; // эссенция, полученная за все вознесения
   ascensions: number; // сколько раз было вознесение
   lastUpdate: number;
@@ -18,6 +19,7 @@ export function newState(now: number): GameState {
     gold: new Decimal(0),
     generators: {},
     totalAllTime: new Decimal(0),
+    totalThisRun: new Decimal(0),
     essence: 0,
     ascensions: 0,
     lastUpdate: now,

@@ -7,16 +7,18 @@ import { bindInput } from './render/input';
 import { playTap, setMuted } from './audio/synth';
 import { createGeneratorList } from './ui/generators';
 import { createSettings } from './ui/settings';
+import { createConfirm } from './ui/confirm';
 import { load, save } from './save/save';
-import { tick, tap } from './game/tick';
+import { tick, tap, tapGain } from './game/tick';
 import { buyMany, getBuyMode, nextBuyMode } from './game/generators';
 import { ascend, pendingEssence } from './game/prestige';
 import { formatNumber } from './game/format';
-import { TAP_GOLD, CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
+import { CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
 
 const LIST_UPDATE_MS = 250;
 
 const scene = createScene();
+const confirmDialog = createConfirm();
 
 // Порядок фиксирован: загрузка (с миграцией) → тик с оффлайн-докруткой → первый кадр
 let state = load(Date.now());
@@ -31,6 +33,18 @@ function updateNumber(): void {
     scene.setNumber(text);
   }
 }
+
+// Всплывающая цифра тапа следует за доходом: перерисовываем только при смене текста
+let shownFloat = '';
+function updateFloatTexts(): void {
+  const gain = tapGain(state);
+  const text = '+' + formatNumber(gain);
+  if (text === shownFloat) return;
+  shownFloat = text;
+  scene.setFloatText(text);
+  scene.setCritFloatText('+' + formatNumber(gain.mul(CRIT_MULT)));
+}
+updateFloatTexts();
 
 function toggleSound(): void {
   const muted = state.settings.muted !== true;
@@ -50,10 +64,12 @@ function cycleBuyMode(): void {
 const settings = createSettings({
   getState: () => state,
   onToggleSound: toggleSound,
+  confirm: confirmDialog.ask,
   onImport: (imported) => {
     state = tick(imported, Date.now()); // как при загрузке: доход за время, прошедшее с сохранения
     setMuted(state.settings.muted === true);
     shown = ''; // перерисовать главное число
+    shownFloat = ''; // и всплывающую цифру тапа
     save(state);
     list.update(state);
   },
@@ -71,24 +87,24 @@ const list = createGeneratorList({
   onAscend: () => {
     const gain = pendingEssence(state);
     if (gain < 1) return;
-        const ok = window.confirm(
-      'Круг угаснет.\n\n' +
+    confirmDialog.ask({
+      title: 'Круг угаснет',
+      text:
         'Золото и всё построенное будет утрачено.\n' +
-        'Эссенция: +' + gain + ' (всего ' + (state.essence + gain) + ') навсегда усилит доход.\n\n' +
-        'Вознестись?'
-    );
-    if (!ok) return;
-    state = ascend(state, Date.now());
-    save(state); // вознесение редкое и важное, поэтому сохраняем сразу
-    list.update(state);
+        'Эссенция: +' + gain + ' (всего ' + (state.essence + gain) + ') навсегда усилит доход.',
+      okLabel: 'Вознестись',
+      cancelLabel: 'Остаться',
+      onOk: () => {
+        state = ascend(state, Date.now());
+        save(state); // вознесение редкое и важное, поэтому сохраняем сразу
+        list.update(state);
+      },
+    });
   },
   onOpenSettings: () => settings.open(),
   onCycleBuyMode: cycleBuyMode,
 });
 list.update(state);
-
-scene.setFloatText('+' + TAP_GOLD);
-scene.setCritFloatText('+' + TAP_GOLD * CRIT_MULT);
 
 bindInput(scene.canvas, (x, y) => {
   const crit = Math.random() < CRIT_CHANCE;
@@ -104,6 +120,7 @@ function frame(): void {
   updateNumber();
   if (now - lastListUpdate >= LIST_UPDATE_MS) {
     list.update(state);
+    updateFloatTexts();
     lastListUpdate = now;
   }
   scene.render();
@@ -112,14 +129,13 @@ function frame(): void {
 frame();
 
 // Готический шрифт подгружается лениво, после первого кадра.
-// До этого цифры рисуются запасным шрифтом, потом число перерисовывается новым.
 requestAnimationFrame(() => {
   document.fonts
     .load('160px UnifrakturMaguntia', '0123456789e.+')
     .then(() => {
-      shown = ''; // заставляет перерисовать главное число новым шрифтом
-      scene.setFloatText('+' + TAP_GOLD);
-      scene.setCritFloatText('+' + TAP_GOLD * CRIT_MULT);
+      shown = '';
+      shownFloat = '';
+      updateFloatTexts();
     })
     .catch(() => {
       // шрифт не загрузился: остаётся запасной, игра работает как раньше
