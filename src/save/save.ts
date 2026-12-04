@@ -1,6 +1,7 @@
 import Decimal from 'break_infinity.js';
 import { SAVE_VERSION } from '../game/constants';
 import { ACHIEVEMENTS } from '../game/achievements';
+import { PERKS } from '../game/perks';
 import { newState, type GameState, type GameStats } from '../game/state';
 
 const SAVE_KEY = 'poeclicker.save';
@@ -15,6 +16,7 @@ function serialize(state: GameState): string {
     totalThisRun: state.totalThisRun.toString(),
     essence: state.essence,
     ascensions: state.ascensions,
+    perks: state.perks,
     stats: state.stats,
     achievements: state.achievements,
     lastUpdate: state.lastUpdate,
@@ -48,6 +50,9 @@ function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
   if (data.v === 4) {
     data = { ...data, v: 5, achievements: [] };
   }
+  if (data.v === 5) {
+    data = { ...data, v: 6, perks: {} };
+  }
   return data.v === SAVE_VERSION ? data : null;
 }
 
@@ -68,6 +73,20 @@ function cleanGenerators(value: unknown): Record<string, number> {
   for (const [id, count] of Object.entries(value)) {
     const n = cleanCount(count);
     if (n > 0) result[id] = n;
+  }
+  return result;
+}
+
+// Принимаем только известные перки и уровни в пределах максимума
+function cleanPerks(value: unknown): Record<string, number> {
+  const result: Record<string, number> = {};
+  if (typeof value !== 'object' || value === null) return result;
+  const raw = value as Record<string, unknown>;
+  for (const def of PERKS) {
+    const n = raw[def.id];
+    if (typeof n === 'number' && Number.isFinite(n) && n > 0) {
+      result[def.id] = Math.min(def.maxLevel, Math.floor(n));
+    }
   }
   return result;
 }
@@ -119,6 +138,7 @@ function parseSave(text: string): GameState | null {
       totalThisRun,
       essence: cleanCount(raw.essence),
       ascensions: cleanCount(raw.ascensions),
+      perks: cleanPerks(raw.perks),
       stats: cleanStats(raw.stats),
       achievements: cleanAchievements(raw.achievements),
       lastUpdate,

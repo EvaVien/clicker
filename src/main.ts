@@ -8,11 +8,13 @@ import { playTap, playRune, playBuy, playAscend, playAchievement, setMuted } fro
 import { createGeneratorList } from './ui/generators';
 import { createHud } from './ui/hud';
 import { createSettings } from './ui/settings';
+import { createPerksPanel } from './ui/perks';
 import { createConfirm } from './ui/confirm';
 import { createToasts } from './ui/toast';
 import { load, save } from './save/save';
 import { tick, tap, tapGain, runeBonus, collectRune, offlineGain } from './game/tick';
 import { buyMany, getBuyMode, type BuyMode } from './game/generators';
+import { buyPerk } from './game/perks';
 import { ascend, pendingEssence } from './game/prestige';
 import { checkAchievements } from './game/achievements';
 import { formatNumber, formatDuration } from './game/format';
@@ -71,6 +73,7 @@ updateFloatTexts();
 function refreshChrome(): void {
   list.update(state);
   hud.update(state);
+  perksPanel.update(state);
   updateNumber(true);
 }
 
@@ -124,6 +127,23 @@ const settings = createSettings({
   },
 });
 
+const perksPanel = createPerksPanel({
+  getState: () => state,
+  onBuy: (id) => {
+    const next = buyPerk(state, id);
+    const bought = next !== state;
+    state = next;
+    if (bought) {
+      playBuy();
+      buzz(6);
+      save(state);
+    }
+    refreshChrome();
+    updateFloatTexts(); // перк тапа меняет всплывающую цифру сразу
+    return bought;
+  },
+});
+
 const list = createGeneratorList({
   onBuy: (id) => {
     const next = buyMany(state, id, getBuyMode(state));
@@ -143,6 +163,7 @@ const list = createGeneratorList({
 const hud = createHud({
   onToggleSound: toggleSound,
   onOpenSettings: (tab) => settings.open(tab),
+  onOpenPerks: () => perksPanel.open(),
   onAscend: requestAscend,
   onGoal: (target) => {
     if (target.id) list.focusRow(target.id);

@@ -2,6 +2,7 @@ import type { GameState } from '../game/state';
 import { GENERATORS, isRevealed, price } from '../game/generators';
 import { REVEAL_FRACTION } from '../game/constants';
 import { pendingEssence, nextEssenceAt, prestigeMultiplier } from '../game/prestige';
+import { availableEssence } from '../game/perks';
 import { ACHIEVEMENTS } from '../game/achievements';
 import { formatNumber } from '../game/format';
 import {
@@ -14,6 +15,7 @@ import {
 } from './icons';
 
 export type SettingsTab = 'stats' | 'ach' | 'save';
+
 export interface GoalTarget {
   kind: 'ascend' | 'row';
   id: string | null;
@@ -22,6 +24,7 @@ export interface GoalTarget {
 interface Handlers {
   onToggleSound: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
+  onOpenPerks: () => void;
   onAscend: () => void;
   onGoal: (target: GoalTarget) => void;
 }
@@ -42,7 +45,7 @@ function iconButton(className: string, label: string): HTMLButtonElement {
 }
 
 // Верхняя панель: эссенция и достижения слева, звук и настройки справа.
-// Под сценой — полоса ближайшей цели: она всегда говорит, к чему идти дальше.
+// Чип эссенции теперь виден всегда: это вход в древо, и новичку полезно видеть валюту заранее.
 export function createHud(handlers: Handlers) {
   const root = document.createElement('div');
   root.id = 'hud';
@@ -51,7 +54,7 @@ export function createHud(handlers: Handlers) {
   const essenceChip = document.createElement('button');
   essenceChip.type = 'button';
   essenceChip.className = 'chip chip-essence';
-  essenceChip.setAttribute('aria-label', 'Эссенция и летопись');
+  essenceChip.setAttribute('aria-label', 'Древо эссенции');
   const essenceIcon = span('chip-icon');
   essenceIcon.innerHTML = runeSvg('prestige', 15);
   const essenceValue = span('chip-value', '0');
@@ -94,7 +97,7 @@ export function createHud(handlers: Handlers) {
   goal.append(goalRow, goalBar);
   document.body.appendChild(goal);
 
-  essenceChip.addEventListener('click', () => handlers.onOpenSettings('stats'));
+  essenceChip.addEventListener('click', () => handlers.onOpenPerks());
   achChip.addEventListener('click', () => handlers.onOpenSettings('ach'));
   gear.addEventListener('click', () => handlers.onOpenSettings());
   sound.addEventListener('click', () => handlers.onToggleSound());
@@ -121,8 +124,9 @@ export function createHud(handlers: Handlers) {
       sound.classList.toggle('off', muted);
     }
 
-    essenceChip.hidden = state.essence === 0 && state.ascensions === 0;
-    setText(essenceValue, String(state.essence));
+    // Чип показывает свободную эссенцию (которую можно тратить в древе),
+    // а множитель рядом — от всей заработанной
+    setText(essenceValue, String(availableEssence(state)));
     setText(essenceSub, '×' + prestigeMultiplier(state.essence).toFixed(1));
     setText(achValue, state.achievements.length + '/' + ACHIEVEMENTS.length);
 
@@ -131,7 +135,6 @@ export function createHud(handlers: Handlers) {
     let text: string;
     let fraction: number;
     let id: string | null = null;
-
     if (gain >= 1) {
       kind = 'ascend';
       text = 'Вознесение готово · +' + gain + ' эссенции';
@@ -151,7 +154,6 @@ export function createHud(handlers: Handlers) {
         fraction = state.totalThisRun.div(need).toNumber();
       }
     }
-
     target = kind === 'ascend' ? { kind: 'ascend', id: null } : { kind: 'row', id };
     const clamped = Math.min(1, Math.max(0, fraction));
     setText(goalText, text);

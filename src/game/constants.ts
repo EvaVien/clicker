@@ -1,4 +1,4 @@
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const SAVE_INTERVAL_MS = 10_000;
 export const PRICE_GROWTH = 1.15;
 export const TAP_GOLD = 1;

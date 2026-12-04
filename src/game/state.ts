@@ -14,8 +14,9 @@ export interface GameState {
   generators: Record<string, number>;
   totalAllTime: Decimal;
   totalThisRun: Decimal; // золото за текущий забег, сбрасывается при вознесении
-  essence: number; // эссенция, полученная за все вознесения
+  essence: number; // эссенция, полученная за все вознесения (множитель считается от неё)
   ascensions: number; // сколько раз было вознесение
+  perks: Record<string, number>; // уровни перков древа; траты эссенции живут здесь
   stats: GameStats;
   achievements: string[]; // id открытых достижений
   lastUpdate: number;
@@ -31,6 +32,7 @@ export function newState(now: number): GameState {
     totalThisRun: new Decimal(0),
     essence: 0,
     ascensions: 0,
+    perks: {},
     stats: { taps: 0, crits: 0, runes: 0, playMs: 0 },
     achievements: [],
     lastUpdate: now,
