@@ -6,14 +6,22 @@ import fragmentShader from '../shaders/post.frag?raw';
 export const BG_LAYER = 0;
 export const GLOW_LAYER = 1;
 
-// Во сколько раз таргеты меньше экрана. 0.5 как в спецификации.
-const POST_SCALE = 0.5;
 const GRAIN_FPS = 24;
 
 // Bloom: диапазоны из спецификации, радиус 0.4-0.6, сила 0.3-0.5
 const BLOOM_STRENGTH = 0.4;
 const BLOOM_RADIUS = 0.5;
 const BLOOM_THRESHOLD = 0; // порог не нужен: в glow-слое только то, что должно светиться
+
+// Ступени качества. Размер таргета считаем в CSS-пикселях, а не в долях буфера:
+// на телефоне с DPR 2 это прежняя половина буфера, а на ноутбуке с DPR 1 — полная резкость.
+export type Quality = 'high' | 'medium' | 'low';
+const QUALITY_SCALE: Record<Quality, number> = { high: 1, medium: 0.75, low: 0.55 };
+const QUALITY_BLOOM: Record<Quality, number> = {
+  high: BLOOM_STRENGTH,
+  medium: BLOOM_STRENGTH * 0.75,
+  low: 0,
+};
 
 const vertexShader = `
   varying vec2 vUv;
@@ -63,18 +71,43 @@ export function createPost(renderer: THREE.WebGLRenderer) {
   quadScene.add(quad);
   const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
+  let cssW = 0;
+  let cssH = 0;
+  let quality: Quality = 'high';
+  let calm = false;
+
   // Размеры меняются только здесь, сцена при ресайзе не пересоздаётся
-  function setSize(w: number, h: number): void {
+  function applySize(): void {
+    if (cssW === 0 || cssH === 0) return;
     const pixelRatio = renderer.getPixelRatio();
-    const screenW = Math.max(1, Math.floor(w * pixelRatio));
-    const screenH = Math.max(1, Math.floor(h * pixelRatio));
-    const sceneW = Math.max(1, Math.floor(screenW * POST_SCALE));
-    const sceneH = Math.max(1, Math.floor(screenH * POST_SCALE));
+    const screenW = Math.max(1, Math.floor(cssW * pixelRatio));
+    const screenH = Math.max(1, Math.floor(cssH * pixelRatio));
+    const scale = QUALITY_SCALE[quality];
+    const sceneW = Math.max(1, Math.floor(cssW * scale));
+    const sceneH = Math.max(1, Math.floor(cssH * scale));
     sceneTarget.setSize(sceneW, sceneH);
     glowTarget.setSize(sceneW, sceneH);
     bloom.setSize(sceneW, sceneH);
     material.uniforms.uScreenPx.value.set(screenW, screenH);
     material.uniforms.uSceneRes.value.set(sceneW, sceneH);
+  }
+
+  function setSize(w: number, h: number): void {
+    cssW = w;
+    cssH = h;
+    applySize();
+  }
+
+  function setQuality(next: Quality): void {
+    if (quality === next) return;
+    quality = next;
+    bloom.strength = QUALITY_BLOOM[next];
+    applySize();
+  }
+
+  // Щадящий режим: зерно замирает, остаётся статичная плёнка вместо мельтешения
+  function setCalm(value: boolean): void {
+    calm = value;
   }
 
   function render(scene: THREE.Scene, camera: THREE.Camera, nowMs: number): void {
@@ -93,14 +126,18 @@ export function createPost(renderer: THREE.WebGLRenderer) {
     scene.background = background;
     camera.layers.set(BG_LAYER);
 
-    // 3. Bloom: размывает glow-слой и подмешивает размытие обратно в него же
-    bloom.render(renderer, glowTarget, glowTarget, 0, false);
+    // 3. Bloom: на младшей ступени пропускаем совсем — это самое дорогое размытие
+    if (QUALITY_BLOOM[quality] > 0) {
+      bloom.render(renderer, glowTarget, glowTarget, 0, false);
+    }
 
     // 4. Композит на экран: фон + золото со свечением, затем vignette, aberration, grain
     renderer.setRenderTarget(null);
-    material.uniforms.uTime.value = Math.floor((nowMs / 1000) * GRAIN_FPS) % 1000;
+    material.uniforms.uTime.value = calm
+      ? 0
+      : Math.floor((nowMs / 1000) * GRAIN_FPS) % 1000;
     renderer.render(quadScene, quadCamera);
   }
 
-  return { setSize, render };
+  return { setSize, setQuality, setCalm, render };
 }

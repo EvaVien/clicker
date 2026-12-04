@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { createPost, GLOW_LAYER } from './post';
+import { createPost, GLOW_LAYER, type Quality } from './post';
 import { createOrientationGuard } from '../ui/orientation';
-import { createFlatScene, type SceneApi } from './flat';
+import { createFlatScene } from './flat';
+import type { SceneApi } from './scene-types';
 
 const GOLD = '#d4af3a';
 const FONT_FAMILY = '"UnifrakturMaguntia", Georgia, serif';
@@ -29,6 +30,15 @@ const DESKTOP_QUERY = '(min-width: 900px) and (min-height: 600px)';
 const EMBER_COUNT = IS_MOBILE ? 14 : 22;
 const EMBER_MIN_LIFE_MS = 3500;
 const EMBER_MAX_LIFE_MS = 7000;
+
+// Качество: понижаем при просадке, поднимаем только если запас держится долго
+const QUALITY_ORDER: Quality[] = ['low', 'medium', 'high'];
+const FPS_WINDOW_MS = 2000;
+const FPS_WARMUP_MS = 3000;
+const FPS_DOWN = 45;
+const FPS_UP = 57;
+const FPS_UP_HOLD_MS = 12000;
+const MAX_UPGRADES = 2;
 
 interface Ember {
   mesh: THREE.Mesh;
@@ -189,6 +199,19 @@ export function createScene(): SceneApi {
     return createFlatScene();
   }
   const orientation = createOrientationGuard();
+
+  // Системная настройка «уменьшить движение»: без тряски, без мерцания, искр вдвое меньше
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let calm = motionQuery.matches;
+  function applyCalm(): void {
+    post.setCalm(calm);
+  }
+  applyCalm();
+  motionQuery.addEventListener('change', (e) => {
+    calm = e.matches;
+    applyCalm();
+  });
+  const sparkCount = (n: number): number => (calm ? Math.ceil(n / 2) : n);
 
   const backgroundLight = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
@@ -412,12 +435,14 @@ export function createScene(): SceneApi {
       floater.mesh.position.y = floater.startY;
       floater.mesh.visible = true;
     }
-    emitSparks(x - w / 2, h / 2 - y, 16, now);
-    const amplitude = SHAKE_MIN_PX + Math.random() * (SHAKE_MAX_PX - SHAKE_MIN_PX);
-    const angle = Math.random() * Math.PI * 2;
-    shakeX = Math.cos(angle) * amplitude;
-    shakeY = Math.sin(angle) * amplitude;
-    shakeStart = now;
+    emitSparks(x - w / 2, h / 2 - y, sparkCount(16), now);
+    if (!calm) {
+      const amplitude = SHAKE_MIN_PX + Math.random() * (SHAKE_MAX_PX - SHAKE_MIN_PX);
+      const angle = Math.random() * Math.PI * 2;
+      shakeX = Math.cos(angle) * amplitude;
+      shakeY = Math.sin(angle) * amplitude;
+      shakeStart = now;
+    }
     ringFlashStart = now;
     popStart = now;
   }
@@ -429,11 +454,13 @@ export function createScene(): SceneApi {
     ringPulseStart = now;
     ringActivity = 1;
     popStart = now;
-    emitSparks(0, focus.position.y, IS_MOBILE ? 24 : 36, now, true);
-    const angle = Math.random() * Math.PI * 2;
-    shakeX = Math.cos(angle) * SHAKE_MAX_PX;
-    shakeY = Math.sin(angle) * SHAKE_MAX_PX;
-    shakeStart = now;
+    emitSparks(0, focus.position.y, sparkCount(IS_MOBILE ? 24 : 36), now, true);
+    if (!calm) {
+      const angle = Math.random() * Math.PI * 2;
+      shakeX = Math.cos(angle) * SHAKE_MAX_PX;
+      shakeY = Math.sin(angle) * SHAKE_MAX_PX;
+      shakeStart = now;
+    }
   }
 
   root.traverse((object) => object.layers.set(GLOW_LAYER));
@@ -478,9 +505,14 @@ export function createScene(): SceneApi {
       floater.mesh.visible = true;
     }
 
-    emitSparks(x - w / 2, h / 2 - y, crit ? SPARKS_PER_CRIT : SPARKS_PER_TAP, now);
+    emitSparks(
+      x - w / 2,
+      h / 2 - y,
+      sparkCount(crit ? SPARKS_PER_CRIT : SPARKS_PER_TAP),
+      now
+    );
 
-    if (crit) {
+    if (crit && !calm) {
       const amplitude = SHAKE_MIN_PX + Math.random() * (SHAKE_MAX_PX - SHAKE_MIN_PX);
       const angle = Math.random() * Math.PI * 2;
       shakeX = Math.cos(angle) * amplitude;
@@ -530,9 +562,54 @@ export function createScene(): SceneApi {
   new ResizeObserver(scheduleResize).observe(renderer.domElement);
   resize();
 
+  // --- Автокачество: считаем кадры и подстраиваем нагрузку под устройство ---
+  let qualityIndex = QUALITY_ORDER.length - 1; // начинаем с полного
+  let fpsFrames = 0;
+  let fpsWindowStart = 0;
+  let calmSince = 0;
+  let upgrades = 0;
+
+  function measureFps(now: number): void {
+    if (fpsWindowStart === 0) {
+      fpsWindowStart = now;
+      fpsFrames = 0;
+      return;
+    }
+    fpsFrames++;
+    const elapsed = now - fpsWindowStart;
+    if (elapsed < FPS_WINDOW_MS) return;
+    const fps = (fpsFrames * 1000) / elapsed;
+    fpsFrames = 0;
+    fpsWindowStart = now;
+    if (now < FPS_WARMUP_MS) return; // первые секунды — загрузка и компиляция шейдеров
+
+    if (fps < FPS_DOWN && qualityIndex > 0) {
+      qualityIndex--;
+      const next = QUALITY_ORDER[qualityIndex] ?? 'low';
+      post.setQuality(next);
+      calmSince = 0;
+      console.info('[круг] качество → ' + next + ' (' + Math.round(fps) + ' к/с)');
+      return;
+    }
+    if (fps > FPS_UP && qualityIndex < QUALITY_ORDER.length - 1 && upgrades < MAX_UPGRADES) {
+      if (calmSince === 0) calmSince = now;
+      if (now - calmSince >= FPS_UP_HOLD_MS) {
+        qualityIndex++;
+        upgrades++;
+        calmSince = 0;
+        const next = QUALITY_ORDER[qualityIndex] ?? 'high';
+        post.setQuality(next);
+        console.info('[круг] качество → ' + next + ' (' + Math.round(fps) + ' к/с)');
+      }
+      return;
+    }
+    calmSince = 0;
+  }
+
   function render(): void {
     if (orientation.isBlocked()) return;
     const now = performance.now();
+    measureFps(now);
 
     const popT = Math.min((now - popStart) / POP_MS, 1);
     const pop = 1 + POP_SCALE * (1 - popT) * (1 - popT);
@@ -541,7 +618,7 @@ export function createScene(): SceneApi {
     const dt = lastRenderNow === 0 ? 0 : Math.min(0.1, (now - lastRenderNow) / 1000);
     lastRenderNow = now;
     ringActivity = Math.max(0, ringActivity - dt * 0.35);
-    ringAngle -= dt * (0.04 + ringActivity * 0.5);
+    ringAngle -= dt * (0.04 + ringActivity * 0.5) * (calm ? 0.3 : 1);
     ringMesh.rotation.z = ringAngle;
     const ringPulseT = Math.min((now - ringPulseStart) / 180, 1);
     const ringPulse = 1 + 0.02 * (1 - ringPulseT) * (1 - ringPulseT);
@@ -551,7 +628,11 @@ export function createScene(): SceneApi {
     const ascendT = Math.min((now - ascendGlowStart) / 900, 1);
     const ascendGlow = (1 - ascendT) * (1 - ascendT);
     ringMaterial.opacity =
-      0.32 + 0.08 * Math.sin(now * 0.0015) + ringActivity * 0.1 + flash * 0.45 + ascendGlow * 0.6;
+      0.32 +
+      (calm ? 0 : 0.08 * Math.sin(now * 0.0015)) +
+      ringActivity * 0.1 +
+      flash * 0.45 +
+      ascendGlow * 0.6;
 
     for (const ember of embers) {
       if (ember.bornAt < 0 || now - ember.bornAt >= ember.life) {

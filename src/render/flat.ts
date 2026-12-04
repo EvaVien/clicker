@@ -1,4 +1,5 @@
 import { createOrientationGuard } from '../ui/orientation';
+import type { SceneApi } from './scene-types';
 
 const GOLD = '#d4af3a';
 const FONT_FAMILY = '"UnifrakturMaguntia", Georgia, serif';
@@ -16,20 +17,6 @@ const RUNE_LIFE_MS = 11000;
 const RUNE_GAP_MIN_MS = 75000;
 const RUNE_GAP_MAX_MS = 150000;
 const RUNE_HIT_PX = 52;
-
-// Общий контракт сцены: и WebGL-версия, и запасная обязаны его соблюдать
-export interface SceneApi {
-  canvas: HTMLCanvasElement;
-  setNumber(text: string): void;
-  setFloatText(text: string): void;
-  setCritFloatText(text: string): void;
-  tapFeedback(x: number, y: number, crit?: boolean): void;
-  runeHit(x: number, y: number): { x: number; y: number } | null;
-  bonusFeedback(x: number, y: number, text: string): void;
-  ascendFeedback(): void;
-  relayout(): void;
-  render(): void;
-}
 
 function sheetFraction(): number {
   const raw = getComputedStyle(document.documentElement).getPropertyValue('--sheet-frac');
@@ -87,6 +74,14 @@ export function createFlatScene(): SceneApi {
   document.body.appendChild(canvas);
   const ctx = canvas.getContext('2d');
   const orientation = createOrientationGuard();
+
+  // Системная настройка «уменьшить движение»: без тряски, искр вдвое меньше
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let calm = motionQuery.matches;
+  motionQuery.addEventListener('change', (e) => {
+    calm = e.matches;
+  });
+  const sparkCount = (n: number): number => (calm ? Math.ceil(n / 2) : n);
 
   let w = 0;
   let h = 0;
@@ -180,6 +175,7 @@ export function createFlatScene(): SceneApi {
   }
 
   function shake(now: number, amplitude: number): void {
+    if (calm) return;
     const angle = Math.random() * Math.PI * 2;
     shakeX = Math.cos(angle) * amplitude;
     shakeY = Math.sin(angle) * amplitude;
@@ -195,13 +191,13 @@ export function createFlatScene(): SceneApi {
       shake(now, 3 + Math.random() * 3);
     }
     pushFloater(crit ? critText : floatText, x, y - 40, crit ? 1.5 : 1, now);
-    emitSparks(x, y, crit ? 10 : 5, now);
+    emitSparks(x, y, sparkCount(crit ? 10 : 5), now);
   }
 
   function bonusFeedback(x: number, y: number, text: string): void {
     const now = performance.now();
     pushFloater(text, x, y - 40, 1.8, now);
-    emitSparks(x, y, 16, now);
+    emitSparks(x, y, sparkCount(16), now);
     flashStart = now;
     pulseStart = now;
     shake(now, 3 + Math.random() * 3);
@@ -213,7 +209,7 @@ export function createFlatScene(): SceneApi {
     flashStart = now;
     pulseStart = now;
     ringActivity = 1;
-    emitSparks(cx, cy, 28, now, true);
+    emitSparks(cx, cy, sparkCount(28), now, true);
     shake(now, 6);
   }
 
@@ -300,7 +296,7 @@ export function createFlatScene(): SceneApi {
 
     // Кольцо рун
     ringActivity = Math.max(0, ringActivity - dt * 0.35);
-    ringAngle -= dt * (0.04 + ringActivity * 0.5);
+    ringAngle -= dt * (0.04 + ringActivity * 0.5) * (calm ? 0.3 : 1);
     const pulseT = Math.min((now - pulseStart) / 180, 1);
     const pulse = 1 + 0.02 * (1 - pulseT) * (1 - pulseT);
     const flashT = Math.min((now - flashStart) / 260, 1);
@@ -315,7 +311,11 @@ export function createFlatScene(): SceneApi {
     ctx.lineCap = 'round';
     ctx.globalAlpha = Math.min(
       1,
-      0.34 + 0.08 * Math.sin(now * 0.0015) + ringActivity * 0.1 + flash * 0.45 + ascendGlow * 0.6
+      0.34 +
+        (calm ? 0 : 0.08 * Math.sin(now * 0.0015)) +
+        ringActivity * 0.1 +
+        flash * 0.45 +
+        ascendGlow * 0.6
     );
     ctx.lineWidth = 1.2;
     for (const k of [1, 0.723]) {
