@@ -13,7 +13,6 @@ const FLOAT_RISE_PX = 90;
 const FLOAT_POOL = 10;
 const CRIT_FLOAT_SCALE = 1.5;
 
-// Искры: потолок из спецификации, 40 на мобиле и 60 на десктопе, жизнь 700 мс
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches;
 const PARTICLE_MAX = IS_MOBILE ? 40 : 60;
 const PARTICLE_LIFE_MS = 700;
@@ -24,10 +23,8 @@ const SPARK_SPEED_MIN = 110;
 const SPARK_SPEED_MAX = 260;
 const GRAVITY = 420;
 
-// Композиция: доля высоты экрана под списком. Должна совпадать с height в style.css.
-const LIST_FRACTION = 0.42;
+const DESKTOP_QUERY = '(min-width: 900px) and (min-height: 600px)';
 
-// Тлеющие искры по фону
 const EMBER_COUNT = IS_MOBILE ? 14 : 22;
 const EMBER_MIN_LIFE_MS = 3500;
 const EMBER_MAX_LIFE_MS = 7000;
@@ -35,7 +32,7 @@ const EMBER_MAX_LIFE_MS = 7000;
 interface Ember {
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
-  bornAt: number; // -1 = ещё не появилась
+  bornAt: number;
   life: number;
   x0: number;
   y0: number;
@@ -45,7 +42,6 @@ interface Ember {
   size: number;
 }
 
-// Одна руна: вертикальная черта и несколько штрихов, выбор по номеру
 function drawRune(ctx: CanvasRenderingContext2D, variant: number): void {
   const shapes: [number, number, number, number][][] = [
     [[0, -36, 0, 36], [0, -36, 22, -14]],
@@ -62,8 +58,6 @@ function drawRune(ctx: CanvasRenderingContext2D, variant: number): void {
   ctx.stroke();
 }
 
-// Кольцо рун: две окружности и руны между ними, нарисованные линиями (без шрифтов).
-// Цвет рисуем белым, золотым его делает материал.
 function createRingTexture(): THREE.CanvasTexture {
   const size = 1024;
   const canvas = document.createElement('canvas');
@@ -87,7 +81,7 @@ function createRingTexture(): THREE.CanvasTexture {
     ctx.save();
     ctx.translate(c, c);
     ctx.rotate((i / runes) * Math.PI * 2);
-    ctx.translate(0, -0.405 * size); // середина между окружностями
+    ctx.translate(0, -0.405 * size);
     drawRune(ctx, (i * 7 + 3) % 5);
     ctx.restore();
   }
@@ -97,7 +91,6 @@ function createRingTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-// Shake при крите: сдвиг 3-6 px, возврат за 120 мс
 const SHAKE_MIN_PX = 3;
 const SHAKE_MAX_PX = 6;
 const SHAKE_MS = 120;
@@ -105,21 +98,20 @@ const SHAKE_MS = 120;
 interface Floater {
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
-  bornAt: number; // -1 = свободен
+  bornAt: number;
   startY: number;
 }
 
 interface Particle {
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
-  bornAt: number; // -1 = свободна
+  bornAt: number;
   x0: number;
   y0: number;
   vx: number;
   vy: number;
 }
 
-// Текст рисуется на обычном 2D-канвасе и становится текстурой
 function createTextTexture(width: number, height: number, fontSize: number) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -146,7 +138,6 @@ function createTextTexture(width: number, height: number, fontSize: number) {
   };
 }
 
-// Мягкое светящееся пятнышко для искр
 function createSparkTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -163,6 +154,13 @@ function createSparkTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+// Доля экрана под шторкой магазина живёт в CSS: сцена читает её оттуда
+function sheetFraction(): number {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--sheet-frac');
+  const value = Number.parseFloat(raw);
+  return Number.isFinite(value) ? Math.min(0.7, Math.max(0.2, value)) : 0.46;
+}
+
 export function createScene() {
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -176,11 +174,7 @@ export function createScene() {
 
   const post = createPost(renderer);
   const orientation = createOrientationGuard();
-  // Должно совпадать с @media в style.css: широкий И высокий экран, а не телефон в горизонтали
-  const DESKTOP_QUERY = '(min-width: 900px) and (min-height: 600px)';
 
-  // Фон (слой 0): к заливке #0a0c10 добавляются два мягких "окна" холодного света сверху.
-  // PEAK это сила света в линейных единицах: 0.005 слабее, 0.014 заметно ярче.
   const backgroundLight = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
     new THREE.ShaderMaterial({
@@ -193,10 +187,9 @@ export function createScene() {
       `,
       fragmentShader: `
         varying vec2 vUv;
-        const vec3 LIGHT = vec3(0.807, 0.855, 0.913); // #e8eef5 в линейных единицах
+        const vec3 LIGHT = vec3(0.807, 0.855, 0.913);
         const float PEAK = 0.009;
 
-        // центр окна c и радиусы r в долях экрана; мягкий спад к краю
         float lightWindow(vec2 uv, vec2 c, vec2 r) {
           float g = 1.0 - smoothstep(0.0, 1.0, length((uv - c) / r));
           return g * g;
@@ -218,20 +211,20 @@ export function createScene() {
   backgroundLight.renderOrder = -1;
   scene.add(backgroundLight);
 
-  // Всё содержимое лежит в root: его сдвигает shake, фон остаётся на месте
   const root = new THREE.Group();
   scene.add(root);
 
   let w = 0;
   let h = 0;
   let baseW = 0;
-  let listFraction = LIST_FRACTION; // на широком экране списка под сценой нет, тогда 0
+  let listFraction = 0.46;
+  let insetTop = 54;
+  let insetBottom = 54;
   let popStart = -1e9;
   let shakeStart = -1e9;
   let shakeX = 0;
   let shakeY = 0;
 
-  // Живое кольцо: накопленный угол, активность (тает), пульс и вспышка
   let ringAngle = 0;
   let ringActivity = 0;
   let ringPulseStart = -1e9;
@@ -240,7 +233,6 @@ export function createScene() {
   let lastRenderNow = 0;
   let ringSize = 0;
 
-  // Фокус: число и кольцо рун. Стоит по центру свободной области над списком, а не всего экрана
   const focus = new THREE.Group();
   root.add(focus);
 
@@ -251,7 +243,6 @@ export function createScene() {
   );
   focus.add(numberMesh);
 
-  // Кольцо рун за числом: медленно вращается и слегка мерцает
   const ringMaterial = new THREE.MeshBasicMaterial({
     map: createRingTexture(),
     color: GOLD,
@@ -263,7 +254,6 @@ export function createScene() {
   ringMesh.position.z = -0.1;
   focus.add(ringMesh);
 
-  // Всплывающие "+1" и "+5": наборы спрайтов создаются один раз и переиспользуются
   const floatText = createTextTexture(256, 128, 90);
   const critFloatText = createTextTexture(256, 128, 90);
   const floatGeometry = new THREE.PlaneGeometry(1, 1);
@@ -282,7 +272,6 @@ export function createScene() {
     floaters.push({ mesh, material, bornAt: -1, startY: 0 });
   }
 
-  // Искры: тоже пул, новые объекты в игре не создаются
   const sparkTexture = createSparkTexture();
   const sparkGeometry = new THREE.PlaneGeometry(1, 1);
   const particles: Particle[] = [];
@@ -301,7 +290,6 @@ export function createScene() {
     particles.push({ mesh, material, bornAt: -1, x0: 0, y0: 0, vx: 0, vy: 0 });
   }
 
-  // Тлеющие искры по фону: пул из нескольких спрайтов, которые медленно поднимаются и гаснут
   const embers: Ember[] = [];
   for (let i = 0; i < EMBER_COUNT; i++) {
     const material = new THREE.MeshBasicMaterial({
@@ -318,7 +306,6 @@ export function createScene() {
     embers.push({ mesh, material, bornAt: -1, life: 1, x0: 0, y0: 0, rise: 0, sway: 0, phase: 0, size: 0 });
   }
 
-  // Блуждающая руна: редкий дар, проплывающий по сцене. Тап по ней — крупный бонус.
   const RUNE_LIFE_MS = 11000;
   const RUNE_SIZE_PX = IS_MOBILE ? 64 : 72;
   const RUNE_HIT_PX = 52;
@@ -333,7 +320,7 @@ export function createScene() {
   runeCtx.strokeStyle = '#ffffff';
   runeCtx.lineCap = 'round';
   runeCtx.lineWidth = 7;
-  drawRune(runeCtx, 2); // Гебо: крест-дар
+  drawRune(runeCtx, 2);
   const runeTexture = new THREE.CanvasTexture(runeCanvas);
   runeTexture.colorSpace = THREE.SRGBColorSpace;
   const runeMaterial = new THREE.MeshBasicMaterial({
@@ -374,8 +361,10 @@ export function createScene() {
     }
     const span = w + 120;
     const x = runeDir > 0 ? -w / 2 - 60 + span * t : w / 2 + 60 - span * t;
-    const free = h * (1 - listFraction);
-    const y = -h / 2 + h * listFraction + free * runeYFrac + Math.sin(t * Math.PI * 3 + runePhase) * 22;
+    const free = Math.max(60, h * (1 - listFraction) - insetTop - insetBottom);
+    const y =
+      -h / 2 + h * listFraction + insetBottom + free * runeYFrac +
+      Math.sin(t * Math.PI * 3 + runePhase) * 22;
     runeMesh.position.set(x, y, 0.15);
     const size = RUNE_SIZE_PX * (1 + 0.07 * Math.sin(now * 0.004));
     runeMesh.scale.set(size, size, 1);
@@ -383,7 +372,6 @@ export function createScene() {
       Math.min(t / 0.1, 1) * Math.min((1 - t) / 0.15, 1) * (0.75 + 0.2 * Math.sin(now * 0.005));
   }
 
-  // Попал ли тап по руне. Если да — гасит её и возвращает её экранные координаты.
   function runeHit(x: number, y: number): { x: number; y: number } | null {
     if (!runeActive) return null;
     const dx = x - w / 2 - runeMesh.position.x;
@@ -395,7 +383,6 @@ export function createScene() {
     return { x: runeMesh.position.x + w / 2, y: h / 2 - runeMesh.position.y };
   }
 
-  // Отклик на сбор руны: крупная цифра, сноп искр, тряска и вспышка кольца
   function bonusFeedback(x: number, y: number, text: string): void {
     const now = performance.now();
     bonusText.set(text);
@@ -420,7 +407,6 @@ export function createScene() {
     popStart = now;
   }
 
-  // Ритуал вознесения: кольцо горит ~секунду и раскручивается, сноп искр из центра, тряска
   function ascendFeedback(): void {
     const now = performance.now();
     ascendGlowStart = now;
@@ -435,18 +421,16 @@ export function createScene() {
     shakeStart = now;
   }
 
-  // Всё золотое (число, "+1", искры) переезжает в glow-слой: только оно светится
   root.traverse((object) => object.layers.set(GLOW_LAYER));
 
-  // px, py: точка вылета в координатах сцены
   function emitSparks(px: number, py: number, count: number, now: number, radial = false): void {
     let emitted = 0;
     for (const p of particles) {
       if (emitted >= count) break;
-      if (p.bornAt >= 0) continue; // занята, ищем свободную
+      if (p.bornAt >= 0) continue;
       const angle = radial
-        ? Math.random() * Math.PI * 2 // во все стороны: ритуал вознесения
-        : Math.PI / 9 + Math.random() * ((Math.PI * 7) / 9); // веер вверх
+        ? Math.random() * Math.PI * 2
+        : Math.PI / 9 + Math.random() * ((Math.PI * 7) / 9);
       const speed = SPARK_SPEED_MIN + Math.random() * (SPARK_SPEED_MAX - SPARK_SPEED_MIN);
       p.bornAt = now;
       p.x0 = px;
@@ -459,7 +443,6 @@ export function createScene() {
     }
   }
 
-  // x, y: координаты тапа в пикселях экрана
   function tapFeedback(x: number, y: number, crit = false): void {
     const now = performance.now();
     popStart = now;
@@ -491,12 +474,11 @@ export function createScene() {
     }
   }
 
-  function resize(): void {
-    // Размер берём у самого канваса: его растягивает CSS, а не события iOS при повороте
+  function resize(force = false): void {
     const nextW = renderer.domElement.clientWidth;
     const nextH = renderer.domElement.clientHeight;
-    if (nextW === 0 || nextH === 0) return; // промежуточный размер во время поворота
-    if (nextW === w && nextH === h) return; // не изменилось — не пересоздаём GPU-буферы
+    if (nextW === 0 || nextH === 0) return;
+    if (!force && nextW === w && nextH === h) return;
     w = nextW;
     h = nextH;
     renderer.setSize(w, h, false);
@@ -506,19 +488,27 @@ export function createScene() {
     camera.top = h / 2;
     camera.bottom = -h / 2;
     camera.updateProjectionMatrix();
-    listFraction = window.matchMedia(DESKTOP_QUERY).matches ? 0 : LIST_FRACTION;
-    focus.position.y = (h * listFraction) / 2;
-    ringSize = Math.min(w * 0.92, h * (1 - listFraction) * 0.82);
+
+    const desktop = window.matchMedia(DESKTOP_QUERY).matches;
+    listFraction = desktop ? 0 : sheetFraction();
+
+    // Отступы берём у настоящих элементов интерфейса: они знают про вырез телефона
+    const hud = document.getElementById('hud');
+    const goal = document.getElementById('goal');
+    insetTop = hud ? hud.getBoundingClientRect().bottom + 10 : 54;
+    insetBottom = goal ? goal.getBoundingClientRect().height + 12 : 54;
+
+    const freeH = Math.max(120, h * (1 - listFraction) - insetTop - insetBottom);
+    focus.position.y = (h * listFraction + insetBottom - insetTop) / 2;
+    ringSize = Math.min(w * 0.92, freeH * 0.94);
     ringMesh.scale.set(ringSize, ringSize, 1);
-    // Число никогда не шире кольца: иначе на низком экране оно прячет кольцо целиком
     baseW = Math.min(w * 0.9, 600, ringSize);
   }
 
-  // Поворот шлёт много событий подряд. Ждём, пока размеры устаканятся, и пересчитываем один раз.
   let resizeTimer = 0;
   function scheduleResize(): void {
     window.clearTimeout(resizeTimer);
-    resizeTimer = window.setTimeout(resize, 120);
+    resizeTimer = window.setTimeout(() => resize(true), 120);
   }
   window.addEventListener('resize', scheduleResize);
   window.addEventListener('orientationchange', scheduleResize);
@@ -527,15 +517,13 @@ export function createScene() {
   resize();
 
   function render(): void {
-    if (orientation.isBlocked()) return; // низкая горизонталь: кадр не рисуем
+    if (orientation.isBlocked()) return;
     const now = performance.now();
 
-    // Пульс числа
     const popT = Math.min((now - popStart) / POP_MS, 1);
     const pop = 1 + POP_SCALE * (1 - popT) * (1 - popT);
     numberMesh.scale.set(baseW * pop, (baseW / 4) * pop, 1);
 
-    // Живое кольцо: скорость вращения от активности, пульс при тапе, вспышка при крите
     const dt = lastRenderNow === 0 ? 0 : Math.min(0.1, (now - lastRenderNow) / 1000);
     lastRenderNow = now;
     ringActivity = Math.max(0, ringActivity - dt * 0.35);
@@ -551,12 +539,11 @@ export function createScene() {
     ringMaterial.opacity =
       0.32 + 0.08 * Math.sin(now * 0.0015) + ringActivity * 0.1 + flash * 0.45 + ascendGlow * 0.6;
 
-    // Тлеющие искры: поднимаются от верхней границы списка, покачиваются и гаснут
     for (const ember of embers) {
       if (ember.bornAt < 0 || now - ember.bornAt >= ember.life) {
         const first = ember.bornAt < 0;
         ember.life = EMBER_MIN_LIFE_MS + Math.random() * (EMBER_MAX_LIFE_MS - EMBER_MIN_LIFE_MS);
-        ember.bornAt = now - (first ? Math.random() * ember.life : 0); // первые сразу в разных фазах
+        ember.bornAt = now - (first ? Math.random() * ember.life : 0);
         ember.x0 = (Math.random() - 0.5) * w;
         ember.y0 = h * (listFraction - 0.5) + Math.random() * h * 0.12;
         ember.rise = 25 + Math.random() * 35;
@@ -572,7 +559,6 @@ export function createScene() {
       ember.material.opacity = Math.min(t / 0.15, 1) * Math.min((1 - t) / 0.4, 1) * 0.55;
     }
 
-    // Shake: сдвиг root сразу на полную величину, возврат по easeOutQuad
     const shakeT = Math.min((now - shakeStart) / SHAKE_MS, 1);
     const shakeLeft = 1 - shakeT * (2 - shakeT);
     root.position.set(shakeX * shakeLeft, shakeY * shakeLeft, 0);
@@ -618,6 +604,7 @@ export function createScene() {
     runeHit,
     bonusFeedback,
     ascendFeedback,
+    relayout: () => resize(true),
     render,
   };
 }

@@ -6,12 +6,13 @@ import { createScene } from './render/scene';
 import { bindInput } from './render/input';
 import { playTap, playRune, playBuy, playAscend, playAchievement, setMuted } from './audio/synth';
 import { createGeneratorList } from './ui/generators';
+import { createHud } from './ui/hud';
 import { createSettings } from './ui/settings';
 import { createConfirm } from './ui/confirm';
 import { createToasts } from './ui/toast';
 import { load, save } from './save/save';
 import { tick, tap, tapGain, runeBonus, collectRune } from './game/tick';
-import { buyMany, getBuyMode, nextBuyMode } from './game/generators';
+import { buyMany, getBuyMode, type BuyMode } from './game/generators';
 import { ascend, pendingEssence } from './game/prestige';
 import { checkAchievements } from './game/achievements';
 import { formatNumber } from './game/format';
@@ -19,15 +20,22 @@ import { CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
 
 const LIST_UPDATE_MS = 250;
 
-// Заглушка поворота экрана живёт внутри сцены (ui/orientation.ts), здесь её заводить не нужно
 const scene = createScene();
 const confirmDialog = createConfirm();
 const toasts = createToasts();
 
-// Порядок фиксирован: загрузка (с миграцией) → тик с оффлайн-докруткой → первый кадр
 let state = load(Date.now());
 state = tick(state, Date.now());
 setMuted(state.settings.muted === true);
+
+// Короткая вибрация на Android; iOS её просто игнорирует
+function buzz(pattern: number | number[]): void {
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    // не поддерживается — ничего страшного
+  }
+}
 
 let shown = '';
 function updateNumber(): void {
@@ -38,7 +46,6 @@ function updateNumber(): void {
   }
 }
 
-// Всплывающая цифра тапа следует за доходом: перерисовываем только при смене текста
 let shownFloat = '';
 function updateFloatTexts(): void {
   const gain = tapGain(state);
@@ -50,19 +57,45 @@ function updateFloatTexts(): void {
 }
 updateFloatTexts();
 
+function refreshChrome(): void {
+  list.update(state);
+  hud.update(state);
+}
+
 function toggleSound(): void {
   const muted = state.settings.muted !== true;
   state = { ...state, settings: { ...state.settings, muted } };
   setMuted(muted);
-  save(state); // настройка редкая, поэтому сохраняем сразу
-  list.update(state);
+  save(state);
+  refreshChrome();
 }
 
-function cycleBuyMode(): void {
-  const buyMode = nextBuyMode(getBuyMode(state));
-  state = { ...state, settings: { ...state.settings, buyMode } };
+function setBuyMode(mode: BuyMode): void {
+  if (getBuyMode(state) === mode) return;
+  state = { ...state, settings: { ...state.settings, buyMode: mode } };
   save(state);
-  list.update(state);
+  refreshChrome();
+}
+
+function requestAscend(): void {
+  const gain = pendingEssence(state);
+  if (gain < 1) return;
+  confirmDialog.ask({
+    title: 'Круг угаснет',
+    text:
+      'Золото и всё построенное будет утрачено.\n' +
+      'Эссенция: +' + gain + ' (всего ' + (state.essence + gain) + ') навсегда усилит доход.',
+    okLabel: 'Вознестись',
+    cancelLabel: 'Остаться',
+    onOk: () => {
+      playAscend();
+      buzz([14, 40, 22]);
+      state = ascend(state, Date.now());
+      scene.ascendFeedback();
+      save(state);
+      refreshChrome();
+    },
+  });
 }
 
 const settings = createSettings({
@@ -70,61 +103,57 @@ const settings = createSettings({
   onToggleSound: toggleSound,
   confirm: confirmDialog.ask,
   onImport: (imported) => {
-    state = tick(imported, Date.now()); // как при загрузке: доход за время, прошедшее с сохранения
+    state = tick(imported, Date.now());
     setMuted(state.settings.muted === true);
-    shown = ''; // перерисовать главное число
-    shownFloat = ''; // и всплывающую цифру тапа
+    shown = '';
+    shownFloat = '';
     save(state);
-    list.update(state);
+    refreshChrome();
   },
 });
 
 const list = createGeneratorList({
   onBuy: (id) => {
     const next = buyMany(state, id, getBuyMode(state));
-    const bought = next !== state; // buyMany возвращает то же состояние, если золота не хватило
+    const bought = next !== state;
     state = next;
-    if (bought) playBuy();
-    list.update(state);
+    if (bought) {
+      playBuy();
+      buzz(6);
+    }
+    refreshChrome();
     return bought;
   },
-  onToggleSound: toggleSound,
-  onAscend: () => {
-    const gain = pendingEssence(state);
-    if (gain < 1) return;
-    confirmDialog.ask({
-      title: 'Круг угаснет',
-      text:
-        'Золото и всё построенное будет утрачено.\n' +
-        'Эссенция: +' + gain + ' (всего ' + (state.essence + gain) + ') навсегда усилит доход.',
-      okLabel: 'Вознестись',
-      cancelLabel: 'Остаться',
-      onOk: () => {
-        playAscend();
-        state = ascend(state, Date.now());
-        scene.ascendFeedback();
-        save(state); // вознесение редкое и важное, поэтому сохраняем сразу
-        list.update(state);
-      },
-    });
-  },
-  onOpenSettings: () => settings.open(),
-  onCycleBuyMode: cycleBuyMode,
+  onAscend: requestAscend,
+  onSetBuyMode: setBuyMode,
 });
-list.update(state);
+
+const hud = createHud({
+  onToggleSound: toggleSound,
+  onOpenSettings: (tab) => settings.open(tab),
+  onAscend: requestAscend,
+  onGoal: (target) => {
+    if (target.id) list.focusRow(target.id);
+    else list.expand();
+  },
+});
+
+refreshChrome();
+scene.relayout();
 
 bindInput(scene.canvas, (x, y) => {
-  // Сначала проверяем руну: тап по ней — дар, а не обычный тап
   const rune = scene.runeHit(x, y);
   if (rune) {
     const bonus = runeBonus(state);
     state = collectRune(state);
     playRune();
+    buzz(20);
     scene.bonusFeedback(rune.x, rune.y, '+' + formatNumber(bonus));
     return;
   }
   const crit = Math.random() < CRIT_CHANCE;
-  playTap(crit); // звук первым: на нём рука чувствует задержку
+  playTap(crit);
+  if (crit) buzz(12);
   state = tap(state, crit);
   scene.tapFeedback(x, y, crit);
 });
@@ -142,7 +171,7 @@ function frame(): void {
       for (const a of checked.unlocked) toasts.show(a.name, a.desc);
       save(state);
     }
-    list.update(state);
+    refreshChrome();
     updateFloatTexts();
     lastListUpdate = now;
   }
@@ -151,18 +180,16 @@ function frame(): void {
 }
 frame();
 
-// Готический шрифт подгружается лениво, после первого кадра.
-// До этого цифры рисуются запасным шрифтом, потом число перерисовывается новым.
 requestAnimationFrame(() => {
   document.fonts
-    .load('160px UnifrakturMaguntia', '0123456789e.+')
+    .load('160px UnifrakturMaguntia', '0123456789e.+KMBT')
     .then(() => {
       shown = '';
       shownFloat = '';
       updateFloatTexts();
     })
     .catch(() => {
-      // шрифт не загрузился: остаётся запасной, игра работает как раньше
+      // шрифт не загрузился: остаётся запасной
     });
 });
 

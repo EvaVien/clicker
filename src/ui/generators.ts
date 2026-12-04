@@ -3,6 +3,7 @@ import { PRESTIGE_BASE, REVEAL_FRACTION } from '../game/constants';
 import {
   GENERATORS,
   type GeneratorDef,
+  type BuyMode,
   price,
   bulkPrice,
   purchaseCount,
@@ -13,24 +14,24 @@ import {
 } from '../game/generators';
 import { pendingEssence, nextEssenceAt, prestigeMultiplier } from '../game/prestige';
 import { formatNumber, formatRate, formatDuration } from '../game/format';
-import { runeSvg, SOUND_ON_SVG, SOUND_OFF_SVG, GEAR_SVG } from './icons';
+import { runeSvg, tierTints } from './icons';
 
 interface Handlers {
-  onBuy: (id: string) => boolean; // true, если покупка состоялась
-  onToggleSound: () => void;
+  onBuy: (id: string) => boolean;
   onAscend: () => void;
-  onOpenSettings: () => void;
-  onCycleBuyMode: () => void;
+  onSetBuyMode: (mode: BuyMode) => void;
 }
 
 interface RowParts {
   button: HTMLButtonElement;
   name: HTMLElement;
-  owned: HTMLElement;
-  mult: HTMLElement;
-  info: HTMLElement;
-  cost: HTMLElement;
   count: HTMLElement;
+  mult: HTMLElement;
+  gain: HTMLElement;
+  note: HTMLElement;
+  cost: HTMLElement;
+  qty: HTMLElement;
+  bar: HTMLElement;
   barFill: HTMLElement;
 }
 
@@ -38,81 +39,111 @@ interface Row extends RowParts {
   def: GeneratorDef;
 }
 
-function span(className: string): HTMLSpanElement {
+const BUY_OPTIONS: { mode: BuyMode; label: string }[] = [
+  { mode: 1, label: '×1' },
+  { mode: 10, label: '×10' },
+  { mode: 100, label: '×100' },
+  { mode: 'max', label: 'Макс' },
+];
+
+function span(className: string, text?: string): HTMLSpanElement {
   const el = document.createElement('span');
   el.className = className;
+  if (text !== undefined) el.textContent = text;
   return el;
 }
 
-// Строка: руна слева; название, количество и веха; ниже — что даёт покупка; справа цена и сколько штук
-function buildRow(iconId: string, className: string): RowParts {
+function buildRow(id: string, className: string): RowParts {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = className;
   button.hidden = true;
+  const tints = tierTints(id);
+  button.style.setProperty('--tier', tints.base);
+  button.style.setProperty('--tier-soft', tints.soft);
+  button.style.setProperty('--tier-line', tints.line);
+  button.style.setProperty('--tier-glow', tints.glow);
 
-  const icon = span('gen-icon');
-  icon.innerHTML = runeSvg(iconId);
+  const medal = span('gen-medal');
+  const rune = span('gen-rune');
+  rune.innerHTML = runeSvg(id, 24);
+  const count = span('gen-count', '0');
+  count.hidden = true;
+  medal.append(rune, count);
 
   const main = span('gen-main');
   const top = span('gen-top');
   const name = span('gen-name');
-  const owned = span('gen-owned');
-  const mult = span('gen-mult');
+  const mult = span('gen-mult', '×2');
   mult.hidden = true;
-  top.append(name, owned, mult);
+  top.append(name, mult);
   const info = span('gen-info');
-  main.append(top, info);
-
-  const buyBox = span('gen-buy-box');
-  const cost = span('gen-price');
-  const count = span('gen-count');
-  count.hidden = true;
-  buyBox.append(cost, count);
-
+  const gain = span('gen-gain');
+  const note = span('gen-note');
+  info.append(gain, note);
   const bar = span('gen-bar');
   const barFill = span('gen-bar-fill');
   bar.appendChild(barFill);
+  main.append(top, info, bar);
 
-  button.append(icon, main, buyBox, bar);
-  return { button, name, owned, mult, info, cost, count, barFill };
-}
+  const buy = span('gen-buy');
+  const cost = span('gen-cost');
+  const qty = span('gen-qty', '×1');
+  qty.hidden = true;
+  buy.append(cost, qty);
 
-function iconButton(className: string, label: string): HTMLButtonElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = className;
-  button.setAttribute('aria-label', label);
-  return button;
+  button.append(medal, main, buy);
+  return { button, name, count, mult, gain, note, cost, qty, bar, barFill };
 }
 
 export function createGeneratorList(handlers: Handlers) {
+  const scrim = document.createElement('div');
+  scrim.id = 'sheet-scrim';
+  scrim.hidden = true;
+  document.body.appendChild(scrim);
+
   const root = document.createElement('div');
   root.id = 'gen-list';
 
-  // Шапка: доход слева, справа выбор количества, настройки и звук
+  const top = document.createElement('div');
+  top.className = 'sheet-top';
+
+  const handle = document.createElement('button');
+  handle.type = 'button';
+  handle.className = 'sheet-handle';
+  handle.setAttribute('aria-label', 'Развернуть магазин');
+  handle.setAttribute('aria-expanded', 'false');
+  handle.appendChild(span('sheet-grip'));
+
+  const brand = span('sheet-brand', 'Пепельный Круг');
+
   const header = document.createElement('div');
   header.className = 'gen-header';
   const incomeBox = span('gen-income-box');
-  const incomeLabel = span('gen-income-label');
-  incomeLabel.textContent = 'Доход';
-  const incomeEl = span('gen-income');
-  incomeBox.append(incomeLabel, incomeEl);
+  incomeBox.append(span('gen-income-label', 'Доход'));
+  const incomeEl = span('gen-income', '0.0/с');
+  incomeBox.appendChild(incomeEl);
 
-  const buyButton = iconButton('gen-buy', 'Сколько штук покупать за раз');
-  const gear = iconButton('gen-gear', 'Настройки');
-  gear.innerHTML = GEAR_SVG;
-  const sound = iconButton('gen-sound', 'Звук');
-  const actions = span('gen-actions');
-  actions.append(buyButton, gear, sound);
-  header.append(incomeBox, actions);
-  root.appendChild(header);
+  const buyRow = document.createElement('div');
+  buyRow.className = 'gen-buy-row';
+  buyRow.setAttribute('role', 'group');
+  buyRow.setAttribute('aria-label', 'Сколько штук покупать за раз');
+  const buyButtons = BUY_OPTIONS.map((option) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'gen-buy-opt';
+    button.textContent = option.label;
+    button.dataset.mode = String(option.mode);
+    buyRow.appendChild(button);
+    return { mode: option.mode, button };
+  });
+  header.append(incomeBox, buyRow);
+  top.append(handle, brand, header);
+  root.appendChild(top);
 
   const prestige = buildRow('prestige', 'gen prestige locked');
   prestige.button.dataset.action = 'ascend';
   prestige.name.textContent = 'Вознесение';
-  prestige.owned.hidden = true;
-  prestige.count.hidden = true;
   root.appendChild(prestige.button);
 
   const rows: Row[] = GENERATORS.map((def) => {
@@ -122,31 +153,64 @@ export function createGeneratorList(handlers: Handlers) {
     return { def, ...parts };
   });
 
-  // Вспышка при удачной покупке, короткое покачивание при нехватке золота
+  document.body.appendChild(root);
+
+  // Шторка: тянем за ручку вверх — разворачивается, вниз или тап — сворачивается
+  let expanded = false;
+  function setExpanded(value: boolean): void {
+    if (expanded === value) return;
+    expanded = value;
+    root.classList.toggle('expanded', value);
+    scrim.hidden = !value;
+    handle.setAttribute('aria-expanded', String(value));
+    handle.setAttribute('aria-label', value ? 'Свернуть магазин' : 'Развернуть магазин');
+  }
+  scrim.addEventListener('click', () => setExpanded(false));
+
+  let dragY = 0;
+  let dragging = false;
+  let moved = false;
+  handle.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    moved = false;
+    dragY = e.clientY;
+    handle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    if (Math.abs(e.clientY - dragY) > 6) moved = true;
+  });
+  handle.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    const dy = e.clientY - dragY;
+    if (!moved) setExpanded(!expanded);
+    else setExpanded(dy < 0);
+  });
+  handle.addEventListener('pointercancel', () => {
+    dragging = false;
+  });
+
   function restart(button: HTMLElement, className: string): void {
     button.classList.remove('flash', 'deny');
-    void button.offsetWidth; // перезапуск анимации
+    void button.offsetWidth;
     button.classList.add(className);
   }
   root.addEventListener('animationend', (e) => {
-    (e.target as HTMLElement).classList.remove('flash', 'deny');
+    (e.target as HTMLElement).classList.remove('flash', 'deny', 'ping');
   });
 
-  // Одно событие на весь список. click, а не pointerdown: при прокрутке пальцем ничего не срабатывает.
   root.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
-    if (target.closest('button.gen-sound')) {
-      handlers.onToggleSound();
+    const opt = target.closest<HTMLButtonElement>('button.gen-buy-opt');
+    if (opt) {
+      const raw = opt.dataset.mode;
+      const mode: BuyMode = raw === 'max' ? 'max' : raw === '10' ? 10 : raw === '100' ? 100 : 1;
+      handlers.onSetBuyMode(mode);
       return;
     }
-    if (target.closest('button.gen-gear')) {
-      handlers.onOpenSettings();
-      return;
-    }
-    if (target.closest('button.gen-buy')) {
-      handlers.onCycleBuyMode();
-      return;
-    }
+    if (target.closest('button.sheet-handle')) return;
     const button = target.closest<HTMLButtonElement>('button.gen');
     if (!button) return;
     if (button.dataset.action === 'ascend') {
@@ -161,9 +225,6 @@ export function createGeneratorList(handlers: Handlers) {
   });
   root.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  document.body.appendChild(root);
-
-  // Текст трогаем только если он изменился: лишние обновления DOM дорогие
   function setText(el: HTMLElement, text: string): void {
     if (el.textContent !== text) el.textContent = text;
   }
@@ -173,12 +234,16 @@ export function createGeneratorList(handlers: Handlers) {
     if (fill.style.width !== width) fill.style.width = width;
   }
 
-  let soundMuted: boolean | null = null;
-  function setSoundIcon(muted: boolean): void {
-    if (soundMuted === muted) return;
-    soundMuted = muted;
-    sound.innerHTML = muted ? SOUND_OFF_SVG : SOUND_ON_SVG;
-    sound.setAttribute('aria-pressed', String(muted));
+  let shownMode: string | null = null;
+  function setBuyButtons(mode: BuyMode): void {
+    const key = String(mode);
+    if (shownMode === key) return;
+    shownMode = key;
+    for (const item of buyButtons) {
+      const active = item.mode === mode;
+      item.button.classList.toggle('active', active);
+      item.button.setAttribute('aria-pressed', String(active));
+    }
   }
 
   function updatePrestige(state: GameState): void {
@@ -191,31 +256,36 @@ export function createGeneratorList(handlers: Handlers) {
     const target = nextEssenceAt(gain + 1);
     setText(prestige.mult, '×' + now.toFixed(1));
     prestige.mult.hidden = false;
+    prestige.count.hidden = true;
+    prestige.qty.hidden = true;
 
     if (gain >= 1) {
       const after = prestigeMultiplier(state.essence + gain);
-      setText(prestige.info, '+' + gain + ' эссенции · станет ×' + after.toFixed(1));
-      setText(prestige.cost, '+' + gain);
+      setText(prestige.gain, '+' + gain + ' эссенции');
+      setText(prestige.note, '· доход станет ×' + after.toFixed(1));
+      setText(prestige.cost, 'Вознестись');
       prestige.button.classList.remove('saving');
+      prestige.button.classList.add('ready');
+      prestige.bar.hidden = false;
       setBar(prestige.barFill, 1);
     } else {
-      setText(
-        prestige.info,
-        'До следующей: ' + formatNumber(target.sub(state.totalThisRun)) + ' за забег'
-      );
+      setText(prestige.gain, 'Копится');
+      setText(prestige.note, '· ещё ' + formatNumber(target.sub(state.totalThisRun)));
       setText(prestige.cost, '—');
       prestige.button.classList.add('saving');
+      prestige.button.classList.remove('ready');
+      prestige.bar.hidden = false;
       setBar(prestige.barFill, state.totalThisRun.div(target).toNumber());
     }
     prestige.button.classList.toggle('locked', gain < 1);
+    prestige.button.style.order = gain >= 1 ? '0' : '99';
   }
 
   function update(state: GameState): void {
     const mode = getBuyMode(state);
     const baseIncome = incomePerSec(state);
     setText(incomeEl, formatRate(baseIncome) + '/с');
-    setText(buyButton, mode === 'max' ? 'Макс' : '×' + mode);
-    setSoundIcon(state.settings.muted === true);
+    setBuyButtons(mode);
     updatePrestige(state);
 
     let teaserShown = false;
@@ -224,7 +294,6 @@ export function createGeneratorList(handlers: Handlers) {
       const owned = state.generators[id] ?? 0;
 
       if (!isRevealed(state, id)) {
-        // Не открыто: показываем только одну строку-загадку, остальные скрыты
         if (teaserShown) {
           row.button.hidden = true;
           continue;
@@ -234,14 +303,15 @@ export function createGeneratorList(handlers: Handlers) {
         row.button.classList.add('teaser', 'locked');
         row.button.classList.remove('saving');
         setText(row.name, '???');
-        row.owned.hidden = true;
-        row.mult.hidden = true;
         row.count.hidden = true;
-        setText(
-          row.info,
-          'Откроется: ' + formatNumber(price(id, 0).mul(REVEAL_FRACTION)) + ' за всё время'
-        );
+        row.mult.hidden = true;
+        row.qty.hidden = true;
+        const need = price(id, 0).mul(REVEAL_FRACTION);
+        setText(row.gain, 'Сокрыто');
+        setText(row.note, '· откроется при ' + formatNumber(need));
         setText(row.cost, formatNumber(price(id, 0)));
+        row.bar.hidden = false;
+        setBar(row.barFill, state.totalAllTime.div(need).toNumber());
         continue;
       }
 
@@ -249,7 +319,6 @@ export function createGeneratorList(handlers: Handlers) {
       const cost = bulkPrice(id, owned, count);
       const affordable = state.gold.gte(cost);
       const milestone = milestoneInfo(owned);
-      // Прирост считаем тем же incomePerSec: учтены вехи, эссенция и достижения
       const nextIncome = incomePerSec({
         ...state,
         generators: { ...state.generators, [id]: owned + count },
@@ -261,27 +330,39 @@ export function createGeneratorList(handlers: Handlers) {
       row.button.classList.toggle('locked', !affordable);
       row.button.classList.toggle('saving', !affordable);
       setText(row.name, row.def.name);
-      setText(row.owned, owned + ' шт.');
-      row.owned.hidden = false;
+      setText(row.count, String(owned));
+      row.count.hidden = owned === 0;
       setText(row.mult, '×' + milestone.multiplier);
       row.mult.hidden = milestone.multiplier <= 1;
 
-      let info = '+' + formatRate(delta) + '/с';
+      setText(row.gain, '+' + formatRate(delta) + '/с');
       if (affordable) {
         const seconds = delta.gt(0) ? cost.div(delta).toNumber() : Infinity;
-        if (seconds < 365 * 24 * 3600) info += ' · окупится ' + formatDuration(seconds * 1000);
+        setText(
+          row.note,
+          seconds < 365 * 24 * 3600 ? '· окупится ' + formatDuration(seconds * 1000) : ''
+        );
       } else {
-        info += ' · не хватает ' + formatNumber(cost.sub(state.gold));
+        setText(row.note, '· не хватает ' + formatNumber(cost.sub(state.gold)));
       }
-      setText(row.info, info);
 
       setText(row.cost, formatNumber(cost));
-      setText(row.count, '×' + count);
-      row.count.hidden = mode === 1;
-      // Полоска: пока копим — прогресс накопления, когда можем купить — прогресс до вехи
+      setText(row.qty, '×' + count);
+      row.qty.hidden = mode === 1;
+      row.bar.hidden = false;
       setBar(row.barFill, affordable ? milestone.fraction : state.gold.div(cost).toNumber());
     }
   }
 
-  return { update };
+  function focusRow(id: string): void {
+    const row = rows.find((item) => item.def.id === id);
+    if (!row) return;
+    setExpanded(true);
+    window.setTimeout(() => {
+      row.button.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      restart(row.button, 'ping');
+    }, 300);
+  }
+
+  return { update, expand: () => setExpanded(true), focusRow };
 }

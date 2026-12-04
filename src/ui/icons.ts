@@ -1,6 +1,6 @@
 type Segment = [number, number, number, number];
 
-// Руны в сетке 24×24 (начертания старшего футарка): у каждого генератора своя
+// Руны старшего футарка в сетке 24×24: у каждой ступени своя
 const RUNES: Record<string, Segment[]> = {
   exile: [[8, 3, 8, 21], [8, 9, 16, 4], [8, 15, 16, 10]],
   digger: [[7, 3, 7, 21], [7, 3, 17, 9], [17, 9, 17, 21]],
@@ -15,6 +15,39 @@ const RUNES: Record<string, Segment[]> = {
   prestige: [[6, 5, 6, 19], [18, 5, 18, 19], [6, 5, 18, 19], [18, 5, 6, 19]],
 };
 
+// Цвет ступени: холодный пепел внизу → жар, лёд и бездна наверху
+const TIER_COLORS: Record<string, string> = {
+  exile: '#8fa0bd',
+  digger: '#c98f4e',
+  altar: '#e8b64c',
+  forge: '#ff7a2f',
+  vault: '#4fd08a',
+  circle: '#46c8e8',
+  bastion: '#7c8cff',
+  obelisk: '#b98cff',
+  rift: '#ff5fa2',
+  abyss: '#e0453a',
+  prestige: '#b98cff',
+};
+
+export function tierColor(id: string): string {
+  return TIER_COLORS[id] ?? '#e8b64c';
+}
+
+// Оттенки ступени считаем здесь, а не через color-mix: работает и на старых iOS
+export function tierTints(id: string): { base: string; soft: string; line: string; glow: string } {
+  const hex = tierColor(id);
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return {
+    base: hex,
+    soft: `rgba(${r}, ${g}, ${b}, 0.14)`,
+    line: `rgba(${r}, ${g}, ${b}, 0.42)`,
+    glow: `rgba(${r}, ${g}, ${b}, 0.26)`,
+  };
+}
+
 function svg(size: number, body: string): string {
   return (
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" ` +
@@ -23,10 +56,10 @@ function svg(size: number, body: string): string {
   );
 }
 
-export function runeSvg(id: string): string {
+export function runeSvg(id: string, size = 22): string {
   const segments = RUNES[id] ?? RUNES.exile ?? [];
   const d = segments.map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join('');
-  return svg(22, `<path d="${d}"/>`);
+  return svg(size, `<path d="${d}"/>`);
 }
 
 const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9H4z"/>';
@@ -38,10 +71,35 @@ export const SOUND_ON_SVG = svg(
 
 export const SOUND_OFF_SVG = svg(20, SPEAKER + '<path d="M17 9.5l4 5M21 9.5l-4 5"/>');
 
-// Шестерёнка: два кольца и зубцы между ними. Без внешнего кольца читалась как солнце.
 export const GEAR_SVG = svg(
   20,
   '<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="6.6"/>' +
     '<path d="M12 2.6v2.8M12 18.6v2.8M2.6 12h2.8M18.6 12h2.8' +
     'M5.4 5.4l2 2M16.6 16.6l2 2M5.4 18.6l2-2M16.6 7.4l2-2"/>'
 );
+
+export const STAR_SVG = svg(
+  16,
+  '<path d="M12 3l2.6 5.6 6.1.8-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.4l6.1-.8z"/>'
+);
+
+export const ESSENCE_SVG = svg(16, runeSvg('prestige', 16).replace(/^<svg[^>]*>|<\/svg>$/g, ''));
+
+export const TARGET_SVG = svg(
+  16,
+  '<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="3.4"/><path d="M12 1.6v3M12 19.4v3M1.6 12h3M19.4 12h3"/>'
+);
+
+export const CLOSE_SVG = svg(20, '<path d="M6 6l12 12M18 6L6 18"/>');
+
+export const COPY_SVG = svg(
+  18,
+  '<rect x="9" y="9" width="11" height="11" rx="2.4"/><path d="M15 5.6A2.6 2.6 0 0 0 12.4 3H6.6A2.6 2.6 0 0 0 4 5.6v5.8A2.6 2.6 0 0 0 6.6 14"/>'
+);
+
+export const LOCK_SVG = svg(
+  18,
+  '<rect x="4.5" y="10.5" width="15" height="10" rx="2.6"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/>'
+);
+
+export const CHECK_SVG = svg(18, '<path d="M4.5 12.5l5 5 10-11"/>');

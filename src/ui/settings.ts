@@ -1,9 +1,12 @@
 import type { GameState } from '../game/state';
 import { exportCode, importCode } from '../save/save';
-import { formatNumber, formatDuration } from '../game/format';
+import { formatNumber, formatRate, formatDuration } from '../game/format';
+import { incomePerSec } from '../game/generators';
 import { prestigeMultiplier } from '../game/prestige';
 import { ACHIEVEMENTS, achievementMultiplier } from '../game/achievements';
+import { CLOSE_SVG, COPY_SVG, LOCK_SVG, CHECK_SVG } from './icons';
 import type { ConfirmRequest } from './confirm';
+import type { SettingsTab } from './hud';
 
 interface SettingsOptions {
   getState: () => GameState;
@@ -23,7 +26,46 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-// Окно настроек поверх игры: звук, летопись, достижения и резервная копия
+// Прогресс достижения: видно, сколько осталось, а не только «закрыто»
+function progressFor(id: string, s: GameState): { fraction: number; label: string } {
+  const owned = Object.values(s.generators);
+  const total = owned.reduce((a, b) => a + b, 0);
+  const maxOwned = owned.length ? Math.max(...owned) : 0;
+  const kinds = owned.filter((n) => n > 0).length;
+  const pair = (cur: number, target: number): { fraction: number; label: string } => ({
+    fraction: target > 0 ? cur / target : 0,
+    label: Math.min(cur, target) + ' / ' + target,
+  });
+  switch (id) {
+    case 'first-tap': return pair(s.stats.taps, 1);
+    case 'taps-100': return pair(s.stats.taps, 100);
+    case 'taps-1000': return pair(s.stats.taps, 1000);
+    case 'crit-10': return pair(s.stats.crits, 10);
+    case 'first-buy': return pair(total > 0 ? 1 : 0, 1);
+    case 'ten-exile': return pair(s.generators.exile ?? 0, 10);
+    case 'hundred-any': return pair(maxOwned, 100);
+    case 'rune-1': return pair(s.stats.runes, 1);
+    case 'rune-10': return pair(s.stats.runes, 10);
+    case 'ascend-1': return pair(s.ascensions, 1);
+    case 'ascend-5': return pair(s.ascensions, 5);
+    case 'essence-25': return pair(s.essence, 25);
+    case 'all-gens': return pair(kinds, 10);
+    case 'time-1h': return {
+      fraction: s.stats.playMs / 3600000,
+      label: formatDuration(Math.min(s.stats.playMs, 3600000)) + ' / 1 ч',
+    };
+    case 'gold-1e6': return {
+      fraction: s.totalAllTime.div(1e6).toNumber(),
+      label: formatNumber(s.totalAllTime) + ' / 1.00M',
+    };
+    case 'gold-1e9': return {
+      fraction: s.totalAllTime.div(1e9).toNumber(),
+      label: formatNumber(s.totalAllTime) + ' / 1.00B',
+    };
+    default: return { fraction: 0, label: '' };
+  }
+}
+
 export function createSettings(options: SettingsOptions) {
   const overlay = el('div', '');
   overlay.id = 'settings';
@@ -31,111 +73,199 @@ export function createSettings(options: SettingsOptions) {
 
   const card = el('div', 'settings-card');
   const head = el('div', 'settings-head');
-  const title = el('h2', 'settings-title', 'Настройки');
-  const close = el('button', 'settings-close', '×');
+  head.append(el('h2', 'settings-title', 'Настройки'));
+  const close = el('button', 'settings-close');
   close.type = 'button';
   close.setAttribute('aria-label', 'Закрыть');
-  head.append(title, close);
+  close.innerHTML = CLOSE_SVG;
+  head.append(close);
 
-  const soundButton = el('button', 'settings-btn');
-  soundButton.type = 'button';
+  const soundRow = el('button', 'settings-sound');
+  soundRow.type = 'button';
+  soundRow.setAttribute('role', 'switch');
+  soundRow.append(el('span', 'settings-sound-label', 'Голос круга'));
+  const soundState = el('span', 'settings-sound-state', 'звучит');
+  const knob = el('span', 'switch');
+  knob.append(el('span', 'switch-knob'));
+  const soundRight = el('span', 'settings-sound-right');
+  soundRight.append(soundState, knob);
+  soundRow.append(soundRight);
 
-  const statsTitle = el('div', 'settings-section', 'Летопись круга');
-  const statsBox = el('div', 'settings-stats');
-  function statRow(label: string): HTMLElement {
-    const row = el('div', 'settings-stat');
-    row.append(el('span', 'settings-stat-label', label));
-    const value = el('span', 'settings-stat-value', '—');
-    row.append(value);
-    statsBox.append(row);
+  const tabs = el('div', 'settings-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const tabDefs: { id: SettingsTab; label: string }[] = [
+    { id: 'stats', label: 'Летопись' },
+    { id: 'ach', label: 'Достижения' },
+    { id: 'save', label: 'Сохранение' },
+  ];
+  const tabButtons = tabDefs.map((def) => {
+    const button = el('button', 'settings-tab', def.label);
+    button.type = 'button';
+    button.dataset.tab = def.id;
+    button.setAttribute('role', 'tab');
+    tabs.append(button);
+    return { id: def.id, button };
+  });
+
+  const body = el('div', 'settings-body');
+
+  // --- Летопись ---
+  const statsPanel = el('section', 'settings-panel');
+  statsPanel.dataset.panel = 'stats';
+  const statGrid = el('div', 'stat-grid');
+  function statCard(label: string, wide = false): HTMLElement {
+    const box = el('div', 'stat-card' + (wide ? ' wide' : ''));
+    box.append(el('span', 'stat-label', label));
+    const value = el('span', 'stat-value', '—');
+    box.append(value);
+    statGrid.append(box);
     return value;
   }
-  const statTotal = statRow('Всего собрано');
-  const statRun = statRow('За этот забег');
-  const statTaps = statRow('Тапов');
-  const statCrits = statRow('Критов');
-  const statRunes = statRow('Рун поймано');
-  const statAscensions = statRow('Вознесений');
-  const statEssence = statRow('Эссенция');
-  const statTime = statRow('Время в игре');
+  const vTotal = statCard('Всего собрано', true);
+  const vRun = statCard('За этот забег');
+  const vRate = statCard('Доход в секунду');
+  const vTaps = statCard('Тапов');
+  const vCrits = statCard('Критов');
+  const vRunes = statCard('Рун поймано');
+  const vAsc = statCard('Вознесений');
+  const vEssence = statCard('Эссенция');
+  const vMult = statCard('Общий множитель');
+  const vTime = statCard('Время у круга', true);
+  statsPanel.append(statGrid);
 
-  function refreshStats(): void {
-    const s = options.getState();
-    statTotal.textContent = formatNumber(s.totalAllTime);
-    statRun.textContent = formatNumber(s.totalThisRun);
-    statTaps.textContent = String(s.stats.taps);
-    statCrits.textContent = String(s.stats.crits);
-    statRunes.textContent = String(s.stats.runes);
-    statAscensions.textContent = String(s.ascensions);
-    statEssence.textContent = s.essence + ' (×' + prestigeMultiplier(s.essence).toFixed(1) + ')';
-    statTime.textContent = formatDuration(s.stats.playMs);
-  }
-
-  const achTitle = el('div', 'settings-section', 'Достижения');
-  const achBox = el('div', 'settings-ach');
+  // --- Достижения ---
+  const achPanel = el('section', 'settings-panel');
+  achPanel.dataset.panel = 'ach';
+  const achSummary = el('p', 'settings-text');
+  const achList = el('div', 'ach-list');
   const achCells = ACHIEVEMENTS.map((a) => {
-    const cell = el('div', 'settings-ach-cell');
-    cell.append(el('span', 'settings-ach-name', a.name));
-    cell.title = a.desc;
-    achBox.append(cell);
-    return { id: a.id, cell };
+    const cell = el('div', 'ach-card');
+    const icon = el('span', 'ach-icon');
+    icon.innerHTML = LOCK_SVG;
+    const main = el('div', 'ach-body');
+    main.append(el('div', 'ach-name', a.name));
+    main.append(el('div', 'ach-desc', a.desc));
+    const bar = el('span', 'ach-bar');
+    const fill = el('span', 'ach-bar-fill');
+    bar.append(fill);
+    main.append(bar);
+    const state = el('span', 'ach-state', '—');
+    cell.append(icon, main, state);
+    achList.append(cell);
+    return { id: a.id, cell, icon, fill, state };
   });
-  const achLine = el('p', 'settings-text', '');
+  achPanel.append(achSummary, achList);
 
-  function refreshAchievements(): void {
-    const s = options.getState();
-    for (const c of achCells) c.cell.classList.toggle('open', s.achievements.includes(c.id));
-    achLine.textContent =
-      'Открыто ' + s.achievements.length + ' из ' + ACHIEVEMENTS.length +
-      ' · бонус к доходу ×' + achievementMultiplier(s.achievements.length).toFixed(2);
-  }
-
-  const backupTitle = el('div', 'settings-section', 'Резервная копия');
-  const backupText = el(
-    'p',
-    'settings-text',
-    'Прогресс хранится только в этом браузере. Если очистить данные сайта, он пропадёт. ' +
-      'Скопируй код и сохрани его, например, в заметках.'
+  // --- Сохранение ---
+  const savePanel = el('section', 'settings-panel');
+  savePanel.dataset.panel = 'save';
+  savePanel.append(
+    el(
+      'p',
+      'settings-callout',
+      'Прогресс живёт только в этом браузере. Очистка данных сайта сотрёт его. Скопируй код и сохрани в заметках — им можно вернуть круг на любом устройстве.'
+    )
   );
+  savePanel.append(el('div', 'settings-section', 'Код сохранения'));
   const codeBox = el('textarea', 'settings-code');
   codeBox.readOnly = true;
-  const copyButton = el('button', 'settings-btn primary', 'Скопировать код');
+  const copyButton = el('button', 'settings-btn primary');
   copyButton.type = 'button';
-
-  const restoreText = el('p', 'settings-text', 'Чтобы восстановить прогресс, вставь код сюда.');
+  const copyIcon = el('span', 'btn-icon');
+  copyIcon.innerHTML = COPY_SVG;
+  copyButton.append(copyIcon, el('span', '', 'Скопировать код'));
+  savePanel.append(codeBox, copyButton);
+  savePanel.append(el('div', 'settings-section', 'Восстановление'));
   const inputBox = el('textarea', 'settings-code');
   inputBox.placeholder = 'CLK1:…';
-  const importButton = el('button', 'settings-btn', 'Загрузить');
+  const importButton = el('button', 'settings-btn', 'Загрузить из кода');
   importButton.type = 'button';
+  savePanel.append(inputBox, importButton);
 
+  body.append(statsPanel, achPanel, savePanel);
   const status = el('p', 'settings-status');
-
-  card.append(
-    head, soundButton, statsTitle, statsBox, achTitle, achBox, achLine,
-    backupTitle, backupText, codeBox, copyButton, restoreText, inputBox, importButton, status
-  );
-  overlay.appendChild(card);
+  card.append(head, soundRow, tabs, body, status);
+  overlay.append(card);
   document.body.appendChild(overlay);
+
+  const panels: { id: SettingsTab; node: HTMLElement }[] = [
+    { id: 'stats', node: statsPanel },
+    { id: 'ach', node: achPanel },
+    { id: 'save', node: savePanel },
+  ];
+  let activeTab: SettingsTab = 'stats';
+  function selectTab(tab: SettingsTab): void {
+    activeTab = tab;
+    for (const item of tabButtons) {
+      const on = item.id === tab;
+      item.button.classList.toggle('active', on);
+      item.button.setAttribute('aria-selected', String(on));
+    }
+    for (const panel of panels) panel.node.hidden = panel.id !== tab;
+    body.scrollTop = 0;
+  }
+  for (const item of tabButtons) {
+    item.button.addEventListener('click', () => selectTab(item.id));
+  }
 
   function setStatus(text: string): void {
     status.textContent = text;
   }
 
   function refreshSound(): void {
-    soundButton.textContent =
-      options.getState().settings.muted === true ? 'Голос круга: тишина' : 'Голос круга: звучит';
+    const muted = options.getState().settings.muted === true;
+    soundRow.setAttribute('aria-checked', String(!muted));
+    soundRow.classList.toggle('on', !muted);
+    soundState.textContent = muted ? 'тишина' : 'звучит';
   }
 
-  function openSettings(): void {
+  function refreshStats(): void {
+    const s = options.getState();
+    const critRate = s.stats.taps > 0 ? Math.round((s.stats.crits / s.stats.taps) * 100) : 0;
+    vTotal.textContent = formatNumber(s.totalAllTime);
+    vRun.textContent = formatNumber(s.totalThisRun);
+    vRate.textContent = formatRate(incomePerSec(s)) + '/с';
+    vTaps.textContent = String(s.stats.taps);
+    vCrits.textContent = s.stats.crits + ' · ' + critRate + '%';
+    vRunes.textContent = String(s.stats.runes);
+    vAsc.textContent = String(s.ascensions);
+    vEssence.textContent = String(s.essence);
+    vMult.textContent =
+      '×' +
+      (prestigeMultiplier(s.essence) * achievementMultiplier(s.achievements.length)).toFixed(2);
+    vTime.textContent = formatDuration(s.stats.playMs);
+  }
+
+  function refreshAchievements(): void {
+    const s = options.getState();
+    for (const cell of achCells) {
+      const open = s.achievements.includes(cell.id);
+      cell.cell.classList.toggle('open', open);
+      const prog = progressFor(cell.id, s);
+      const width = Math.round(Math.min(1, Math.max(0, open ? 1 : prog.fraction)) * 100) + '%';
+      if (cell.fill.style.width !== width) cell.fill.style.width = width;
+      cell.state.textContent = open ? '✓' : prog.label;
+      const want = open ? CHECK_SVG : LOCK_SVG;
+      if (cell.icon.dataset.state !== String(open)) {
+        cell.icon.dataset.state = String(open);
+        cell.icon.innerHTML = want;
+      }
+    }
+    achSummary.textContent =
+      'Открыто ' + s.achievements.length + ' из ' + ACHIEVEMENTS.length +
+      ' · бонус к доходу ×' + achievementMultiplier(s.achievements.length).toFixed(2);
+  }
+
+  function open(tab?: SettingsTab): void {
     codeBox.value = exportCode(options.getState());
     inputBox.value = '';
     setStatus('');
     refreshSound();
     refreshStats();
     refreshAchievements();
+    selectTab(tab ?? activeTab);
     overlay.hidden = false;
   }
-
   function closeSettings(): void {
     overlay.hidden = true;
   }
@@ -147,8 +277,7 @@ export function createSettings(options: SettingsOptions) {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !overlay.hidden) closeSettings();
   });
-
-  soundButton.addEventListener('click', () => {
+  soundRow.addEventListener('click', () => {
     options.onToggleSound();
     refreshSound();
   });
@@ -161,7 +290,7 @@ export function createSettings(options: SettingsOptions) {
     } catch {
       codeBox.focus();
       codeBox.select();
-      setStatus('Автоматически скопировать не вышло: код выделен, скопируй его вручную.');
+      setStatus('Скопируй вручную: код выделен.');
     }
     Promise.resolve(navigator.storage?.persist?.()).catch(() => {});
   });
@@ -191,5 +320,5 @@ export function createSettings(options: SettingsOptions) {
     });
   });
 
-  return { open: openSettings };
+  return { open };
 }
