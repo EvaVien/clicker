@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createPost, GLOW_LAYER } from './post';
+import { createOrientationGuard } from '../ui/orientation';
 
 const GOLD = '#d4af3a';
 const FONT_FAMILY = '"UnifrakturMaguntia", Georgia, serif';
@@ -23,9 +24,8 @@ const SPARK_SPEED_MIN = 110;
 const SPARK_SPEED_MAX = 260;
 const GRAVITY = 420;
 
-
 // Композиция: доля высоты экрана под списком. Должна совпадать с height в style.css.
-const LIST_FRACTION = 0.36;
+const LIST_FRACTION = 0.42;
 
 // Тлеющие искры по фону
 const EMBER_COUNT = IS_MOBILE ? 14 : 22;
@@ -175,7 +175,9 @@ export function createScene() {
   camera.position.z = 1;
 
   const post = createPost(renderer);
-
+  const orientation = createOrientationGuard();
+  // Должно совпадать с @media в style.css: широкий И высокий экран, а не телефон в горизонтали
+  const DESKTOP_QUERY = '(min-width: 900px) and (min-height: 600px)';
 
   // Фон (слой 0): к заливке #0a0c10 добавляются два мягких "окна" холодного света сверху.
   // PEAK это сила света в линейных единицах: 0.005 слабее, 0.014 заметно ярче.
@@ -223,13 +225,13 @@ export function createScene() {
   let w = 0;
   let h = 0;
   let baseW = 0;
-    let listFraction = LIST_FRACTION; // на широком экране списка под сценой нет, тогда 0
+  let listFraction = LIST_FRACTION; // на широком экране списка под сценой нет, тогда 0
   let popStart = -1e9;
   let shakeStart = -1e9;
   let shakeX = 0;
   let shakeY = 0;
 
-    // Живое кольцо: накопленный угол, активность (тает), пульс и вспышка
+  // Живое кольцо: накопленный угол, активность (тает), пульс и вспышка
   let ringAngle = 0;
   let ringActivity = 0;
   let ringPulseStart = -1e9;
@@ -238,8 +240,7 @@ export function createScene() {
   let lastRenderNow = 0;
   let ringSize = 0;
 
-  // Главное число
-    // Фокус: число и кольцо рун. Стоит по центру свободной области над списком, а не всего экрана
+  // Фокус: число и кольцо рун. Стоит по центру свободной области над списком, а не всего экрана
   const focus = new THREE.Group();
   root.add(focus);
 
@@ -248,7 +249,7 @@ export function createScene() {
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ map: numberText.texture, transparent: true })
   );
-    focus.add(numberMesh);
+  focus.add(numberMesh);
 
   // Кольцо рун за числом: медленно вращается и слегка мерцает
   const ringMaterial = new THREE.MeshBasicMaterial({
@@ -299,7 +300,8 @@ export function createScene() {
     root.add(mesh);
     particles.push({ mesh, material, bornAt: -1, x0: 0, y0: 0, vx: 0, vy: 0 });
   }
-    // Тлеющие искры по фону: пул из нескольких спрайтов, которые медленно поднимаются и гаснут
+
+  // Тлеющие искры по фону: пул из нескольких спрайтов, которые медленно поднимаются и гаснут
   const embers: Ember[] = [];
   for (let i = 0; i < EMBER_COUNT; i++) {
     const material = new THREE.MeshBasicMaterial({
@@ -315,7 +317,8 @@ export function createScene() {
     root.add(mesh);
     embers.push({ mesh, material, bornAt: -1, life: 1, x0: 0, y0: 0, rise: 0, sway: 0, phase: 0, size: 0 });
   }
-    // Блуждающая руна: редкий дар, проплывающий по сцене. Тап по ней — крупный бонус.
+
+  // Блуждающая руна: редкий дар, проплывающий по сцене. Тап по ней — крупный бонус.
   const RUNE_LIFE_MS = 11000;
   const RUNE_SIZE_PX = IS_MOBILE ? 64 : 72;
   const RUNE_HIT_PX = 52;
@@ -433,7 +436,8 @@ export function createScene() {
   }
 
   // Всё золотое (число, "+1", искры) переезжает в glow-слой: только оно светится
-    root.traverse((object) => object.layers.set(GLOW_LAYER));
+  root.traverse((object) => object.layers.set(GLOW_LAYER));
+
   // px, py: точка вылета в координатах сцены
   function emitSparks(px: number, py: number, count: number, now: number, radial = false): void {
     let emitted = 0;
@@ -488,10 +492,13 @@ export function createScene() {
   }
 
   function resize(): void {
-  // Размер берём у самого канваса: его растягивает CSS, а не события iOS при повороте
-    w = renderer.domElement.clientWidth;
-    h = renderer.domElement.clientHeight;
-    if (w === 0 || h === 0) return;
+    // Размер берём у самого канваса: его растягивает CSS, а не события iOS при повороте
+    const nextW = renderer.domElement.clientWidth;
+    const nextH = renderer.domElement.clientHeight;
+    if (nextW === 0 || nextH === 0) return; // промежуточный размер во время поворота
+    if (nextW === w && nextH === h) return; // не изменилось — не пересоздаём GPU-буферы
+    w = nextW;
+    h = nextH;
     renderer.setSize(w, h, false);
     post.setSize(w, h);
     camera.left = -w / 2;
@@ -499,17 +506,28 @@ export function createScene() {
     camera.top = h / 2;
     camera.bottom = -h / 2;
     camera.updateProjectionMatrix();
-    baseW = Math.min(w * 0.9, 600);
-    listFraction = window.matchMedia('(min-width: 900px)').matches ? 0 : LIST_FRACTION;
+    listFraction = window.matchMedia(DESKTOP_QUERY).matches ? 0 : LIST_FRACTION;
     focus.position.y = (h * listFraction) / 2;
     ringSize = Math.min(w * 0.92, h * (1 - listFraction) * 0.82);
     ringMesh.scale.set(ringSize, ringSize, 1);
+    // Число никогда не шире кольца: иначе на низком экране оно прячет кольцо целиком
+    baseW = Math.min(w * 0.9, 600, ringSize);
   }
-  window.addEventListener('resize', resize);
-  new ResizeObserver(resize).observe(renderer.domElement);
+
+  // Поворот шлёт много событий подряд. Ждём, пока размеры устаканятся, и пересчитываем один раз.
+  let resizeTimer = 0;
+  function scheduleResize(): void {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(resize, 120);
+  }
+  window.addEventListener('resize', scheduleResize);
+  window.addEventListener('orientationchange', scheduleResize);
+  window.visualViewport?.addEventListener('resize', scheduleResize);
+  new ResizeObserver(scheduleResize).observe(renderer.domElement);
   resize();
 
   function render(): void {
+    if (orientation.isBlocked()) return; // низкая горизонталь: кадр не рисуем
     const now = performance.now();
 
     // Пульс числа
@@ -517,7 +535,7 @@ export function createScene() {
     const pop = 1 + POP_SCALE * (1 - popT) * (1 - popT);
     numberMesh.scale.set(baseW * pop, (baseW / 4) * pop, 1);
 
-        // Живое кольцо: скорость вращения от активности, пульс при тапе, вспышка при крите
+    // Живое кольцо: скорость вращения от активности, пульс при тапе, вспышка при крите
     const dt = lastRenderNow === 0 ? 0 : Math.min(0.1, (now - lastRenderNow) / 1000);
     lastRenderNow = now;
     ringActivity = Math.max(0, ringActivity - dt * 0.35);
@@ -528,7 +546,7 @@ export function createScene() {
     ringMesh.scale.set(ringSize * ringPulse, ringSize * ringPulse, 1);
     const flashT = Math.min((now - ringFlashStart) / 260, 1);
     const flash = (1 - flashT) * (1 - flashT);
-        const ascendT = Math.min((now - ascendGlowStart) / 900, 1);
+    const ascendT = Math.min((now - ascendGlowStart) / 900, 1);
     const ascendGlow = (1 - ascendT) * (1 - ascendT);
     ringMaterial.opacity =
       0.32 + 0.08 * Math.sin(now * 0.0015) + ringActivity * 0.1 + flash * 0.45 + ascendGlow * 0.6;

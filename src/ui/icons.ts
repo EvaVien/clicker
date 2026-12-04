@@ -15,27 +15,33 @@ const RUNES: Record<string, Segment[]> = {
   prestige: [[6, 5, 6, 19], [18, 5, 18, 19], [6, 5, 18, 19], [18, 5, 6, 19]],
 };
 
-const SVG_OPEN =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+function svg(size: number, body: string): string {
+  return (
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" ` +
+    'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
+    `stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+  );
+}
 
 export function runeSvg(id: string): string {
   const segments = RUNES[id] ?? RUNES.exile ?? [];
   const d = segments.map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join('');
-  return `${SVG_OPEN.replace('<svg ', '<svg width="22" height="22" ')}<path d="${d}"/></svg>`;
+  return svg(22, `<path d="${d}"/>`);
 }
 
 const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9H4z"/>';
 
-export const SOUND_ON_SVG =
-  `${SVG_OPEN.replace('<svg ', '<svg width="20" height="20" ')}${SPEAKER}` +
-  '<path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+export const SOUND_ON_SVG = svg(
+  20,
+  SPEAKER + '<path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/>'
+);
 
-export const SOUND_OFF_SVG =
-  `${SVG_OPEN.replace('<svg ', '<svg width="20" height="20" ')}${SPEAKER}` +
-  '<path d="M17 9.5l4 5M21 9.5l-4 5"/></svg>';
+export const SOUND_OFF_SVG = svg(20, SPEAKER + '<path d="M17 9.5l4 5M21 9.5l-4 5"/>');
 
-
-export const GEAR_SVG =
-  `${SVG_OPEN.replace('<svg ', '<svg width="20" height="20" ')}<circle cx="12" cy="12" r="3.2"/>` +
-  '<path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>';
+// Шестерёнка: два кольца и зубцы между ними. Без внешнего кольца читалась как солнце.
+export const GEAR_SVG = svg(
+  20,
+  '<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="6.6"/>' +
+    '<path d="M12 2.6v2.8M12 18.6v2.8M2.6 12h2.8M18.6 12h2.8' +
+    'M5.4 5.4l2 2M16.6 16.6l2 2M5.4 18.6l2-2M16.6 7.4l2-2"/>'
+);

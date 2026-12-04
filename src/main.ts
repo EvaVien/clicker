@@ -19,6 +19,7 @@ import { CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS } from './game/constants';
 
 const LIST_UPDATE_MS = 250;
 
+// Заглушка поворота экрана живёт внутри сцены (ui/orientation.ts), здесь её заводить не нужно
 const scene = createScene();
 const confirmDialog = createConfirm();
 const toasts = createToasts();
@@ -53,7 +54,7 @@ function toggleSound(): void {
   const muted = state.settings.muted !== true;
   state = { ...state, settings: { ...state.settings, muted } };
   setMuted(muted);
-  save(state);
+  save(state); // настройка редкая, поэтому сохраняем сразу
   list.update(state);
 }
 
@@ -69,10 +70,10 @@ const settings = createSettings({
   onToggleSound: toggleSound,
   confirm: confirmDialog.ask,
   onImport: (imported) => {
-    state = tick(imported, Date.now());
+    state = tick(imported, Date.now()); // как при загрузке: доход за время, прошедшее с сохранения
     setMuted(state.settings.muted === true);
-    shown = '';
-    shownFloat = '';
+    shown = ''; // перерисовать главное число
+    shownFloat = ''; // и всплывающую цифру тапа
     save(state);
     list.update(state);
   },
@@ -81,7 +82,7 @@ const settings = createSettings({
 const list = createGeneratorList({
   onBuy: (id) => {
     const next = buyMany(state, id, getBuyMode(state));
-    const bought = next !== state;
+    const bought = next !== state; // buyMany возвращает то же состояние, если золота не хватило
     state = next;
     if (bought) playBuy();
     list.update(state);
@@ -102,7 +103,7 @@ const list = createGeneratorList({
         playAscend();
         state = ascend(state, Date.now());
         scene.ascendFeedback();
-        save(state);
+        save(state); // вознесение редкое и важное, поэтому сохраняем сразу
         list.update(state);
       },
     });
@@ -113,6 +114,7 @@ const list = createGeneratorList({
 list.update(state);
 
 bindInput(scene.canvas, (x, y) => {
+  // Сначала проверяем руну: тап по ней — дар, а не обычный тап
   const rune = scene.runeHit(x, y);
   if (rune) {
     const bonus = runeBonus(state);
@@ -122,7 +124,7 @@ bindInput(scene.canvas, (x, y) => {
     return;
   }
   const crit = Math.random() < CRIT_CHANCE;
-  playTap(crit);
+  playTap(crit); // звук первым: на нём рука чувствует задержку
   state = tap(state, crit);
   scene.tapFeedback(x, y, crit);
 });
@@ -149,6 +151,8 @@ function frame(): void {
 }
 frame();
 
+// Готический шрифт подгружается лениво, после первого кадра.
+// До этого цифры рисуются запасным шрифтом, потом число перерисовывается новым.
 requestAnimationFrame(() => {
   document.fonts
     .load('160px UnifrakturMaguntia', '0123456789e.+')
