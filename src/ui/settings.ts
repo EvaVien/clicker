@@ -205,8 +205,14 @@ export function createSettings(options: SettingsOptions) {
   savePanel.append(inputBox, importButton);
 
   body.append(statsPanel, achPanel, savePanel);
-  const status = el('p', 'settings-status');
-  card.append(head, soundRow, tabs, body, status);
+    const status = el('p', 'settings-status');
+  // Отпечаток сборки: в бою это хэш из имени файла сборки, в dev — «dev».
+  // По нему видно, какая версия у друга, без вопросов «а ты обновлял?».
+  const script = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
+  const build = script?.src.match(/assets\/[^/]*-([\w-]+)\.js/)?.[1] ?? 'dev';
+  const buildLine = el('p', 'settings-status', 'Пепельный Круг · сборка ' + build);
+  buildLine.style.cssText = 'color:var(--bone-4);font-weight:500;min-height:0;margin-top:2px;';
+  card.append(head, soundRow, tabs, body, status, buildLine);
   overlay.append(card);
   document.body.appendChild(overlay);
 
