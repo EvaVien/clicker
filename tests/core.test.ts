@@ -404,7 +404,7 @@ describe('сейв', () => {
     };
     const back = importCode('CLK1:' + btoa(JSON.stringify(old)));
     expect(back).not.toBeNull();
-    expect(back!.v).toBe(7);
+    expect(back!.v).toBe(8);
     expect(back!.perks).toEqual({});
     expect(back!.comboCount).toBe(0);
     expect(back!.comboLastAt).toBe(0);
@@ -625,5 +625,50 @@ describe('черты ступеней', () => {
     expect(critTraitChance(st)).toBeCloseTo(0.1, 6);
     st.generators = { altar: 25 };
     expect(critTraitChance(st)).toBeCloseTo(0.13, 6);
+  });
+});
+describe('улучшения', () => {
+  it('покупка списывает золото и помечает купленным', async () => {
+    const u = await import('../src/game/upgrades');
+    const st = newState(0);
+    st.gold = D(1000);
+    st.totalAllTime = D(300);
+    const b = u.buyUpgrade(st, 'u_tap1');
+    expect(b).not.toBe(st);
+    expect(b.gold.toString()).toBe('500');
+    expect(u.hasUpgrade(b, 'u_tap1')).toBe(true);
+    expect(u.buyUpgrade(b, 'u_tap1')).toBe(b);
+  });
+  it('не купить без золота или без открытия', async () => {
+    const u = await import('../src/game/upgrades');
+    const poor = newState(0);
+    poor.gold = D(10);
+    poor.totalAllTime = D(300);
+    expect(u.buyUpgrade(poor, 'u_tap1')).toBe(poor);
+    const locked = newState(0);
+    locked.gold = D(1000);
+    expect(u.buyUpgrade(locked, 'u_tap1')).toBe(locked);
+  });
+  it('множители применяются', async () => {
+    const u = await import('../src/game/upgrades');
+    const st = newState(0);
+    st.upgrades = ['u_inc1', 'u_inc2'];
+    expect(u.upgradeIncomeMult(st)).toBe(3);
+    expect(u.upgradeTapMult(st)).toBe(1);
+  });
+  it('по умолчанию всё нейтрально', async () => {
+    const u = await import('../src/game/upgrades');
+    const st = newState(0);
+    expect(u.upgradeIncomeMult(st)).toBe(1);
+    expect(u.upgradeTapMult(st)).toBe(1);
+    expect(u.upgradeRuneMult(st)).toBe(1);
+    expect(u.upgradeOfflineMult(st)).toBe(1);
+    expect(u.upgradeCritBonus(st)).toBe(0);
+  });
+  it('сейв хранит улучшения', () => {
+    const st = newState(0);
+    st.upgrades = ['u_tap1'];
+    const back = importCode(exportCode(st));
+    expect(back!.upgrades).toEqual(['u_tap1']);
   });
 });

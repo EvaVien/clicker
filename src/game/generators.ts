@@ -3,6 +3,7 @@ import { MILESTONES, MILESTONE_STEP, PRICE_GROWTH, REVEAL_FRACTION } from './con
 import { prestigeMultiplier } from './prestige';
 import { achievementMultiplier } from './achievements';
 import { tiersFor } from './traits';
+import { upgradeIncomeMult } from './upgrades';
 import type { GameState } from './state';
 
 export interface GeneratorDef {
@@ -102,8 +103,7 @@ export function unitIncome(id: string, owned: number): Decimal {
   return new Decimal(getDef(id).baseIncome).mul(milestoneInfo(owned).multiplier);
 }
 
-// --- Черты ступеней, влияющие на доход ---
-// Глобальный множитель: Бастион, Обелиск, Некрополь, Сердце + синергия Разлома.
+// Черты: глобальный множитель и синергия Разлома
 function globalIncomeTrait(state: GameState): number {
   const t = (id: string): number => tiersFor(state.generators[id] ?? 0);
   let matured = 0;
@@ -120,7 +120,6 @@ function globalIncomeTrait(state: GameState): number {
   );
 }
 
-// Множитель конкретной ступени: глобальный + ранняя/средняя линия.
 function idIncomeTrait(state: GameState, id: string): number {
   const t = (gid: string): number => tiersFor(state.generators[gid] ?? 0);
   let f = globalIncomeTrait(state);
@@ -139,7 +138,8 @@ export function incomePerSec(state: GameState): Decimal {
   }
   return total
     .mul(prestigeMultiplier(state.essence))
-    .mul(achievementMultiplier(state.achievements.length));
+    .mul(achievementMultiplier(state.achievements.length))
+    .mul(upgradeIncomeMult(state));
 }
 
 export function isRevealed(state: GameState, id: string): boolean {

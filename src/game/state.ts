@@ -17,6 +17,7 @@ export interface GameState {
   essence: number; // эссенция, полученная за все вознесения (множитель считается от неё)
   ascensions: number; // сколько раз было вознесение
   perks: Record<string, number>; // уровни перков древа; траты эссенции живут здесь
+  upgrades: string[]; // купленные одноразовые улучшения
   comboCount: number; // текущий уровень комбо рун (0 = нет комбо)
   comboLastAt: number; // время последней пойманной руны (мс)
   stats: GameStats;
@@ -35,6 +36,7 @@ export function newState(now: number): GameState {
     essence: 0,
     ascensions: 0,
     perks: {},
+    upgrades: [],
     comboCount: 0,
     comboLastAt: 0,
     stats: { taps: 0, crits: 0, runes: 0, playMs: 0 },

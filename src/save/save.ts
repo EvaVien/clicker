@@ -2,19 +2,19 @@ import Decimal from 'break_infinity.js';
 import { SAVE_VERSION } from '../game/constants';
 import { ACHIEVEMENTS } from '../game/achievements';
 import { PERKS } from '../game/perks';
+import { UPGRADES } from '../game/upgrades';
 import { newState, type GameState, type GameStats } from '../game/state';
 
 const SAVE_KEY = 'poeclicker.save';
 const CODE_PREFIX = 'CLK1:';
 
-// Потолки: выше — явный мусор, игра до таких чисел не доходит (аудит: дыра в parseBig)
 const MAX_BIG = new Decimal('1e100000');
 const MAX_COUNT = 1e9;
 const MAX_CODE_LENGTH = 100_000;
 const BACKUP_SLOTS = 3;
 const BACKUP_EVERY_MS = 10 * 60_000;
 let lastBackupAt = -BACKUP_EVERY_MS;
-let saveLocked = false; // сейв из более новой версии игры: не затираем его
+let saveLocked = false;
 
 export let saveError = false;
 
@@ -32,6 +32,7 @@ function serialize(state: GameState): string {
     essence: state.essence,
     ascensions: state.ascensions,
     perks: state.perks,
+    upgrades: state.upgrades,
     comboCount: state.comboCount ?? 0,
     comboLastAt: state.comboLastAt ?? 0,
     stats: state.stats,
@@ -41,13 +42,12 @@ function serialize(state: GameState): string {
   });
 }
 
-// Копии: раз в 10 минут предыдущий читаемый сейв сдвигается по слотам .bak1 → .bak2 → .bak3
 function rotateBackups(): void {
   const now = Date.now();
   if (now - lastBackupAt < BACKUP_EVERY_MS) return;
   lastBackupAt = now;
   const current = localStorage.getItem(SAVE_KEY);
-  if (current === null || parseSave(current) === null) return; // битое в копии не нужно
+  if (current === null || parseSave(current) === null) return;
   for (let slot = BACKUP_SLOTS; slot > 1; slot--) {
     const older = localStorage.getItem(`${SAVE_KEY}.bak${slot - 1}`);
     if (older !== null) localStorage.setItem(`${SAVE_KEY}.bak${slot}`, older);
@@ -64,7 +64,7 @@ export function save(state: GameState): void {
     try {
       rotateBackups();
     } catch {
-      // копии не обязательны: их сбой не должен мешать основному сохранению
+      // копии не обязательны
     }
     localStorage.setItem(SAVE_KEY, serialize(state));
     saveError = false;
@@ -75,27 +75,18 @@ export function save(state: GameState): void {
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
   let data = raw;
-  if (data.v === 1) {
-    data = { ...data, v: 2, essence: 0, ascensions: 0 };
-  }
+  if (data.v === 1) data = { ...data, v: 2, essence: 0, ascensions: 0 };
   if (data.v === 2) {
     const total = new Decimal(typeof data.totalAllTime === 'string' ? data.totalAllTime : '0');
     const essence = typeof data.essence === 'number' ? data.essence : 0;
     const run = total.sub(new Decimal(1e8).mul(Math.pow(essence, 3)));
     data = { ...data, v: 3, totalThisRun: (run.gt(0) ? run : new Decimal(0)).toString() };
   }
-  if (data.v === 3) {
-    data = { ...data, v: 4, stats: { taps: 0, crits: 0, runes: 0, playMs: 0 } };
-  }
-  if (data.v === 4) {
-    data = { ...data, v: 5, achievements: [] };
-  }
-  if (data.v === 5) {
-    data = { ...data, v: 6, perks: {} };
-  }
-  if (data.v === 6) {
-    data = { ...data, v: 7, comboCount: 0, comboLastAt: 0 };
-  }
+  if (data.v === 3) data = { ...data, v: 4, stats: { taps: 0, crits: 0, runes: 0, playMs: 0 } };
+  if (data.v === 4) data = { ...data, v: 5, achievements: [] };
+  if (data.v === 5) data = { ...data, v: 6, perks: {} };
+  if (data.v === 6) data = { ...data, v: 7, comboCount: 0, comboLastAt: 0 };
+  if (data.v === 7) data = { ...data, v: 8, upgrades: [] };
   return data.v === SAVE_VERSION ? data : null;
 }
 
@@ -136,6 +127,16 @@ function cleanPerks(value: unknown): Record<string, number> {
   return result;
 }
 
+function cleanUpgrades(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const known = new Set(UPGRADES.map((u) => u.id));
+  const out: string[] = [];
+  for (const v of value) {
+    if (typeof v === 'string' && known.has(v) && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
 function cleanStats(value: unknown): GameStats {
   const raw = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
   return {
@@ -164,7 +165,6 @@ function parseSave(text: string): GameState | null {
     if (raw === null) return null;
     const gold = parseBig(raw.gold);
     const totalAllTime = parseBig(raw.totalAllTime);
-    // производное поле: порча не должна стоить игроку всего прогресса
     const totalThisRun = parseBig(raw.totalThisRun) ?? new Decimal(0);
     const lastUpdate = raw.lastUpdate;
     if (!gold || !totalAllTime || typeof lastUpdate !== 'number' || !Number.isFinite(lastUpdate)) {
@@ -184,6 +184,7 @@ function parseSave(text: string): GameState | null {
       essence: cleanCount(raw.essence),
       ascensions: cleanCount(raw.ascensions),
       perks: cleanPerks(raw.perks),
+      upgrades: cleanUpgrades(raw.upgrades),
       comboCount: cleanCount(raw.comboCount),
       comboLastAt: typeof raw.comboLastAt === 'number' && Number.isFinite(raw.comboLastAt) ? raw.comboLastAt : 0,
       stats: cleanStats(raw.stats),
@@ -199,8 +200,7 @@ function parseSave(text: string): GameState | null {
 function peekVersion(text: string): number | null {
   try {
     const parsed: unknown = JSON.parse(text);
-    const v =
-      typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>).v : null;
+    const v = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>).v : null;
     return typeof v === 'number' ? v : null;
   } catch {
     return null;
@@ -215,7 +215,6 @@ export function load(now: number): GameState {
     if (state) return state;
     const version = peekVersion(text);
     if (version !== null && version > SAVE_VERSION) {
-      // Сейв из более новой версии игры: не затираем его, играть можно, но без записи
       saveLocked = true;
       saveError = true;
       localStorage.setItem(SAVE_KEY + '.future', text);
@@ -256,7 +255,6 @@ export function importCode(code: string): GameState | null {
   }
 }
 
-// Прочитать копию (слот 1 — самая свежая). null, если её нет или она не читается
 export function restoreBackup(slot: number): GameState | null {
   try {
     const text = localStorage.getItem(`${SAVE_KEY}.bak${slot}`);
@@ -266,14 +264,13 @@ export function restoreBackup(slot: number): GameState | null {
   }
 }
 
-// Что считается «реальным изменением» для облака. Золото и время меняются каждый тик — их не берём.
-// Час в конце даёт хотя бы одну отправку в час, чтобы в облаке не застревало старое золото.
 export function syncFingerprint(state: GameState): string {
   return JSON.stringify([
     state.generators,
     state.essence,
     state.ascensions,
     state.perks,
+    state.upgrades,
     state.comboCount,
     state.achievements,
     state.settings,

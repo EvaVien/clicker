@@ -23,6 +23,7 @@ import { checkAchievements } from './game/achievements';
 import { formatNumber, formatDuration } from './game/format';
 import { CRIT_MULT, SAVE_INTERVAL_MS, OFFLINE_CAP_MS, WELCOME_MIN_MS } from './game/constants';
 import { critTraitChance } from './game/traits';
+import { buyUpgrade, upgradeCritBonus } from './game/upgrades';
 
 const LIST_UPDATE_MS = 250;
 // Доход считается по настоящим часам, поэтому тик не нужен каждый кадр: 10 раз в секунду хватает
@@ -165,7 +166,21 @@ const perksPanel = createPerksPanel({
       pushCloud();
     }
     refreshChrome();
-    updateFloatTexts(); // перк тапа меняет всплывающую цифру сразу
+        updateFloatTexts(); // перк тапа меняет всплывающую цифру сразу
+    return bought;
+  },
+  onBuyUpgrade: (id) => {
+    const next = buyUpgrade(state, id);
+    const bought = next !== state;
+    state = next;
+    if (bought) {
+      playBuy();
+      buzz(6);
+      save(state);
+      pushCloud();
+    }
+    refreshChrome();
+    updateFloatTexts();
     return bought;
   },
 });
@@ -236,7 +251,7 @@ bindInput(scene.canvas, (x, y) => {
     updateNumber(true);
     return;
   }
-  const crit = Math.random() < critTraitChance(state);
+  const crit = Math.random() < critTraitChance(state) + upgradeCritBonus(state);
   playTap(crit);
   if (crit) buzz(12);
   state = tap(state, crit);
