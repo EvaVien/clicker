@@ -15,6 +15,8 @@ export function createConfirm() {
   const overlay = document.createElement('div');
   overlay.id = 'confirm';
   overlay.hidden = true;
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
 
   const card = document.createElement('div');
   card.className = 'confirm-card';
@@ -27,6 +29,7 @@ export function createConfirm() {
 
   const body = document.createElement('div');
   body.className = 'confirm-text';
+  body.setAttribute('aria-live', 'polite');
 
   const actions = document.createElement('div');
   actions.className = 'confirm-actions';
@@ -48,6 +51,8 @@ export function createConfirm() {
 
   function close(): void {
     overlay.hidden = true;
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
     pending = null;
   }
 

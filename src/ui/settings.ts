@@ -1,3 +1,4 @@
+import { saveError } from '../save/save';
 import type { GameState } from '../game/state';
 import { exportCode, importCode } from '../save/save';
 import {
@@ -341,16 +342,28 @@ export function createSettings(options: SettingsOptions) {
   }
 
   function open(tab?: SettingsTab): void {
-    codeBox.value = exportCode(options.getState());
-    inputBox.value = '';
-    setStatus('');
-    refreshSound();
-    refreshStats();
-    refreshAchievements();
-    refreshCloud();
-    selectTab(tab ?? activeTab);
-    overlay.hidden = false;
-  }
+codeBox.value = exportCode(options.getState());
+inputBox.value = '';
+setStatus('');
+
+// Индикатор ошибки сохранения
+const existingWarning = savePanel.querySelector('.save-error-warning');
+if (saveError && !existingWarning) {
+const warning = el('p', 'settings-callout save-error-warning', '⚠️ Ошибка сохранения: память браузера переполнена или доступ заблокирован. Используй облачный сейв или экспорт кода.');
+warning.style.color = 'var(--gold-bright)';
+savePanel.prepend(warning);
+} else if (!saveError && existingWarning) {
+existingWarning.remove();
+}
+
+refreshSound();
+refreshStats();
+refreshAchievements();
+refreshCloud();
+selectTab(tab ?? activeTab);
+overlay.hidden = false;
+}
+
   function closeSettings(): void {
     overlay.hidden = true;
   }
