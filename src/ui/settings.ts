@@ -1,6 +1,6 @@
 import { saveError } from '../save/save';
 import type { GameState } from '../game/state';
-import { exportCode, importCode } from '../save/save';
+import { exportCode, importCode, restoreBackup } from '../save/save';
 import {
   cloudKey,
   cloudStatus,
@@ -10,6 +10,8 @@ import {
   pullSave,
   pushSave,
   unlinkCloud,
+  deleteCloud,
+
 } from '../save/cloud';
 import { formatNumber, formatRate, formatDuration } from '../game/format';
 import { GENERATORS, incomePerSec } from '../game/generators';
@@ -221,7 +223,7 @@ export function createSettings(options: SettingsOptions) {
     el(
       'p',
       'settings-text',
-      'Сейв автоматически уходит на сервер раз в 5 минут. Ключ — это пароль от твоего облака: кто знает ключ, может забрать прогресс. Сохрани его в заметках.'
+      'Сейв уходит на сервер раз в 15 минут и только при реальных изменениях. Ключ — это пароль от твоего облака: кто знает ключ, может забрать прогресс. Сохрани его в заметках.'
     )
   );
   const cloudState = el('p', 'settings-text', 'Облако выключено.');
@@ -234,7 +236,29 @@ export function createSettings(options: SettingsOptions) {
   cloudKeyBox.style.height = '44px';
   const cloudRestore = el('button', 'settings-btn', 'Восстановить из облака');
   cloudRestore.type = 'button';
-  savePanel.append(cloudState, cloudToggle, cloudCopy, cloudKeyBox, cloudRestore);
+  const cloudDelete = el('button', 'settings-btn', 'Удалить облако');
+cloudDelete.type = 'button';
+savePanel.append(cloudState, cloudToggle, cloudCopy, cloudKeyBox, cloudRestore, cloudDelete);
+
+// --- Резервные копии ---
+savePanel.append(el('div', 'settings-section', 'Резервные копии'));
+savePanel.append(
+  el(
+    'p',
+    'settings-text',
+    'Игра хранит три локальные копии сейва, обновляются раз в 10 минут. Если прогресс испортился — можно откатиться.'
+  )
+);
+const backupRow = el('div', '');
+backupRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+const backupButtons = [1, 2, 3].map((slot) => {
+  const b = el('button', 'settings-btn', 'Копия ' + slot);
+  b.type = 'button';
+  b.style.cssText = 'width:auto;flex:1;min-width:90px;margin:0;';
+  backupRow.appendChild(b);
+  return { slot, button: b };
+});
+savePanel.append(backupRow);
 
   body.append(statsPanel, achPanel, savePanel);
   const status = el('p', 'settings-status');
@@ -318,28 +342,40 @@ export function createSettings(options: SettingsOptions) {
   }
 
   function refreshCloud(): void {
-    const key = cloudKey();
-    const st = cloudStatus();
-    if (key !== null) {
-      let text = 'Облако включено · ключ ' + key.slice(0, 8) + '…';
-      if (st.lastPushAt > 0) {
-        const time = new Date(st.lastPushAt).toLocaleTimeString('ru-RU', {
-          hour: '2-digit',
-          minute: '2-digit',
-        });
-        text += st.lastPushOk ? ' · отправлено в ' + time : ' · ошибка отправки, повторим позже';
-      }
-      cloudState.textContent = text;
-      cloudToggle.textContent = 'Выключить облако';
-      cloudToggle.classList.remove('primary');
-      cloudCopy.style.display = 'flex';
-    } else {
-      cloudState.textContent = 'Облако выключено — прогресс только в этом браузере.';
-      cloudToggle.textContent = 'Включить облако';
-      cloudToggle.classList.add('primary');
-      cloudCopy.style.display = 'none';
+  const key = cloudKey();
+  const st = cloudStatus();
+  if (key !== null) {
+    let text = 'Облако включено · ключ ' + key.slice(0, 8) + '…';
+    if (st.lastPushAt > 0) {
+      const time = new Date(st.lastPushAt).toLocaleTimeString('ru-RU', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      if (st.lastPushOk) text += ' · отправлено в ' + time;
+      else if (st.lastError === 'conflict')
+        text += ' · в облаке более новая запись — не перезаписываем. Восстанови из облака, чтобы забрать её.';
+      else if (st.lastError === 'network') text += ' · сеть недоступна, повторим позже';
+      else if (st.lastError === 'server') text += ' · сервер не ответил, повторим позже';
+      else text += ' · запись отклонена сервером (лимит или формат)';
     }
+    cloudState.textContent = text;
+    cloudToggle.textContent = 'Выключить облако';
+    cloudToggle.classList.remove('primary');
+    cloudCopy.style.display = 'flex';
+    cloudDelete.style.display = 'flex';
+  } else {
+    cloudState.textContent = 'Облако выключено — прогресс только в этом браузере.';
+    cloudToggle.textContent = 'Включить облако';
+    cloudToggle.classList.add('primary');
+    cloudCopy.style.display = 'none';
+    cloudDelete.style.display = 'none';
   }
+  for (const item of backupButtons) {
+    const exists = restoreBackup(item.slot) !== null;
+    item.button.disabled = !exists;
+    item.button.style.opacity = exists ? '1' : '0.45';
+  }
+}
 
   function open(tab?: SettingsTab): void {
 codeBox.value = exportCode(options.getState());
@@ -497,6 +533,51 @@ overlay.hidden = false;
       },
     });
   });
+
+cloudDelete.addEventListener('click', () => {
+  if (cloudKey() === null) return;
+  options.confirm({
+    title: 'Удалить облако?',
+    rune: 'vault',
+    text:
+      'Запись на сервере будет стёрта, ключ перестанет работать.\n' +
+      'Локальный прогресс останется. Скопируй код сохранения, если хочешь страховку.',
+    okLabel: 'Удалить',
+    onOk: async () => {
+      cloudDelete.disabled = true;
+      const ok = await deleteCloud();
+      cloudDelete.disabled = false;
+      refreshCloud();
+      setStatus(ok ? 'Облачная запись удалена, ключ отвязан.' : 'Сервер не ответил. Попробуй ещё раз.');
+    },
+  });
+});
+for (const item of backupButtons) {
+  item.button.addEventListener('click', () => {
+    const backup = restoreBackup(item.slot);
+    if (!backup) {
+      setStatus('Копия ' + item.slot + ' пуста или повреждена.');
+      refreshCloud();
+      return;
+    }
+    options.confirm({
+      title: 'Откатиться к копии ' + item.slot + '?',
+      rune: 'vault',
+      text:
+        'В копии: золото ' + formatNumber(backup.gold) + ', эссенция ' + backup.essence + '.\n' +
+        'Текущий прогресс будет заменён.',
+      okLabel: 'Восстановить',
+      onOk: () => {
+        options.onImport(backup);
+        refreshSound();
+        refreshStats();
+        refreshAchievements();
+        refreshCloud();
+        setStatus('Прогресс восстановлен из копии ' + item.slot + '.');
+      },
+    });
+  });
+}
 
   return { open };
 }
