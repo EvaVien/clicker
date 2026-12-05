@@ -1,5 +1,15 @@
 import type { GameState } from '../game/state';
 import { exportCode, importCode } from '../save/save';
+import {
+  cloudKey,
+  cloudStatus,
+  enableCloud,
+  isValidKey,
+  linkCloud,
+  pullSave,
+  pushSave,
+  unlinkCloud,
+} from '../save/cloud';
 import { formatNumber, formatRate, formatDuration } from '../game/format';
 import { GENERATORS, incomePerSec } from '../game/generators';
 import { prestigeMultiplier } from '../game/prestige';
@@ -204,8 +214,29 @@ export function createSettings(options: SettingsOptions) {
   importButton.type = 'button';
   savePanel.append(inputBox, importButton);
 
+  // --- Облако ---
+  savePanel.append(el('div', 'settings-section', 'Облако'));
+  savePanel.append(
+    el(
+      'p',
+      'settings-text',
+      'Сейв автоматически уходит на сервер раз в 5 минут. Ключ — это пароль от твоего облака: кто знает ключ, может забрать прогресс. Сохрани его в заметках.'
+    )
+  );
+  const cloudState = el('p', 'settings-text', 'Облако выключено.');
+  const cloudToggle = el('button', 'settings-btn primary', 'Включить облако');
+  cloudToggle.type = 'button';
+  const cloudCopy = el('button', 'settings-btn', 'Скопировать ключ облака');
+  cloudCopy.type = 'button';
+  const cloudKeyBox = el('textarea', 'settings-code');
+  cloudKeyBox.placeholder = 'Ключ облака: 32 символа…';
+  cloudKeyBox.style.height = '44px';
+  const cloudRestore = el('button', 'settings-btn', 'Восстановить из облака');
+  cloudRestore.type = 'button';
+  savePanel.append(cloudState, cloudToggle, cloudCopy, cloudKeyBox, cloudRestore);
+
   body.append(statsPanel, achPanel, savePanel);
-    const status = el('p', 'settings-status');
+  const status = el('p', 'settings-status');
   // Отпечаток сборки: в бою это хэш из имени файла сборки, в dev — «dev».
   // По нему видно, какая версия у друга, без вопросов «а ты обновлял?».
   const script = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
@@ -285,6 +316,30 @@ export function createSettings(options: SettingsOptions) {
       ' · бонус к доходу ×' + achievementMultiplier(s.achievements.length).toFixed(2);
   }
 
+  function refreshCloud(): void {
+    const key = cloudKey();
+    const st = cloudStatus();
+    if (key !== null) {
+      let text = 'Облако включено · ключ ' + key.slice(0, 8) + '…';
+      if (st.lastPushAt > 0) {
+        const time = new Date(st.lastPushAt).toLocaleTimeString('ru-RU', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        text += st.lastPushOk ? ' · отправлено в ' + time : ' · ошибка отправки, повторим позже';
+      }
+      cloudState.textContent = text;
+      cloudToggle.textContent = 'Выключить облако';
+      cloudToggle.classList.remove('primary');
+      cloudCopy.style.display = 'flex';
+    } else {
+      cloudState.textContent = 'Облако выключено — прогресс только в этом браузере.';
+      cloudToggle.textContent = 'Включить облако';
+      cloudToggle.classList.add('primary');
+      cloudCopy.style.display = 'none';
+    }
+  }
+
   function open(tab?: SettingsTab): void {
     codeBox.value = exportCode(options.getState());
     inputBox.value = '';
@@ -292,6 +347,7 @@ export function createSettings(options: SettingsOptions) {
     refreshSound();
     refreshStats();
     refreshAchievements();
+    refreshCloud();
     selectTab(tab ?? activeTab);
     overlay.hidden = false;
   }
@@ -345,6 +401,86 @@ export function createSettings(options: SettingsOptions) {
         refreshStats();
         refreshAchievements();
         setStatus('Прогресс загружен.');
+      },
+    });
+  });
+
+  cloudToggle.addEventListener('click', async () => {
+    if (cloudKey() !== null) {
+      unlinkCloud();
+      refreshCloud();
+      setStatus('Облако выключено. Данные на сервере не удалены — ключ по-прежнему работает.');
+      return;
+    }
+    const key = enableCloud();
+    if (key === null) {
+      setStatus('Не удалось сохранить ключ. Проверь, что браузер не блокирует данные сайта.');
+      return;
+    }
+    cloudToggle.disabled = true;
+    cloudToggle.style.opacity = '0.6';
+    const ok = await pushSave(exportCode(options.getState()));
+    cloudToggle.disabled = false;
+    cloudToggle.style.opacity = '1';
+    refreshCloud();
+    setStatus(
+      ok
+        ? 'Облако включено. Скопируй ключ и сохрани его в заметках.'
+        : 'Ключ создан, но сервер не ответил. Отправка повторится автоматически.'
+    );
+  });
+
+  cloudCopy.addEventListener('click', async () => {
+    const key = cloudKey();
+    if (key === null) return;
+    try {
+      await navigator.clipboard.writeText(key);
+      setStatus('Ключ облака скопирован. Это пароль от твоего прогресса.');
+    } catch {
+      cloudKeyBox.value = key;
+      cloudKeyBox.focus();
+      cloudKeyBox.select();
+      setStatus('Скопируй ключ вручную: он выделен в поле ниже.');
+    }
+  });
+
+  cloudRestore.addEventListener('click', async () => {
+    const key = cloudKeyBox.value.trim().toLowerCase();
+    if (!isValidKey(key)) {
+      setStatus('Ключ — 32 символа из цифр и букв a–f. Проверь, что скопирован целиком.');
+      return;
+    }
+    cloudRestore.disabled = true;
+    cloudRestore.style.opacity = '0.6';
+    const code = await pullSave(key);
+    cloudRestore.disabled = false;
+    cloudRestore.style.opacity = '1';
+    if (code === null) {
+      setStatus('Сервер не ответил или ключ не найден. Проверь ключ и сеть.');
+      return;
+    }
+    const imported = importCode(code);
+    if (!imported) {
+      setStatus('Сейв в облаке повреждён.');
+      return;
+    }
+    options.confirm({
+      title: 'Заменить прогресс?',
+      rune: 'vault',
+      text:
+        'В облаке: золото ' + formatNumber(imported.gold) + ', эссенция ' + imported.essence + '.\n' +
+        'Текущий прогресс будет потерян.',
+      okLabel: 'Загрузить',
+      onOk: () => {
+        linkCloud(key);
+        options.onImport(imported);
+        void pushSave(exportCode(options.getState()));
+        cloudKeyBox.value = '';
+        refreshCloud();
+        refreshSound();
+        refreshStats();
+        refreshAchievements();
+        setStatus('Прогресс загружен из облака, ключ привязан к этому устройству.');
       },
     });
   });

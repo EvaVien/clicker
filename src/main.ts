@@ -12,7 +12,8 @@ import { createPerksPanel } from './ui/perks';
 import { createConfirm } from './ui/confirm';
 import { createToasts } from './ui/toast';
 import { createHint } from './ui/hint';
-import { load, save } from './save/save';
+import { exportCode, load, save } from './save/save';
+import { cloudKey, pushSave, CLOUD_PUSH_MS } from './save/cloud';
 import { tick, tap, tapGain, runeBonus, collectRune, offlineGain } from './game/tick';
 import { buyMany, getBuyMode, type BuyMode } from './game/generators';
 import { buyPerk } from './game/perks';
@@ -95,6 +96,14 @@ function setBuyMode(mode: BuyMode): void {
   refreshChrome();
 }
 
+// Облако: отправляем сейв, если ключ привязан. Пустой сейв не затирает облако —
+// защита на случай, если локальные данные повредились и загрузился чистый лист.
+function pushCloud(keepalive = false): void {
+  if (cloudKey() === null) return;
+  if (state.totalAllTime.lte(0) && state.stats.taps === 0) return;
+  void pushSave(exportCode(state), keepalive);
+}
+
 function requestAscend(): void {
   const gain = pendingEssence(state);
   if (gain < 1) return;
@@ -111,6 +120,7 @@ function requestAscend(): void {
       state = ascend(state, Date.now());
       scene.ascendFeedback();
       save(state);
+      pushCloud();
       refreshChrome();
     },
   });
@@ -126,6 +136,7 @@ const settings = createSettings({
     shown = '';
     shownFloat = '';
     save(state);
+    pushCloud();
     refreshChrome();
   },
 });
@@ -140,6 +151,7 @@ const perksPanel = createPerksPanel({
       playBuy();
       buzz(6);
       save(state);
+      pushCloud();
     }
     refreshChrome();
     updateFloatTexts(); // перк тапа меняет всплывающую цифру сразу
@@ -267,11 +279,16 @@ function persist(): void {
   save(state);
 }
 setInterval(persist, SAVE_INTERVAL_MS);
+setInterval(() => pushCloud(), CLOUD_PUSH_MS);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) persist();
 });
-// iOS при выгрузке приложения может не дать visibilitychange доехать — страхуемся
-window.addEventListener('pagehide', persist);
+// iOS при выгрузке приложения может не дать visibilitychange доехать — страхуемся.
+// keepalive позволяет отправке в облако доехать даже после закрытия вкладки.
+window.addEventListener('pagehide', () => {
+  persist();
+  pushCloud(true);
+});
 window.addEventListener('beforeunload', persist);
 
 // Офлайн-оболочка включается только в боевой сборке: в dev она мешала бы обновлению модулей

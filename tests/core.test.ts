@@ -463,3 +463,58 @@ describe('список ступеней', () => {
     }
   });
 });
+
+describe('облачный сейв', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubStore(): void {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+  }
+
+  it('ключ: 32 hex, включение, привязка и отвязка', async () => {
+    stubStore();
+    const c = await import('../src/save/cloud');
+    expect(c.cloudKey()).toBeNull();
+    const key = c.enableCloud();
+    expect(key).toMatch(/^[0-9a-f]{32}$/);
+    expect(c.cloudKey()).toBe(key);
+    expect(c.isValidKey('abc')).toBe(false);
+    c.unlinkCloud();
+    expect(c.cloudKey()).toBeNull();
+    expect(c.linkCloud(key!)).toBe(true);
+    expect(c.cloudKey()).toBe(key);
+  });
+
+  it('push и pull ходят на сервер и переживают ошибки', async () => {
+    stubStore();
+    const c = await import('../src/save/cloud');
+    c.linkCloud('a'.repeat(32));
+    const fetchMock = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await c.pushSave('CLK1:test')).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const call = fetchMock.mock.calls[0]! as unknown as [string, RequestInit];
+    expect(call[0].endsWith('/' + 'a'.repeat(32))).toBe(true);
+    expect(call[1].method).toBe('PUT');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('CLK1:abc', { status: 200 })));
+    expect(await c.pullSave('b'.repeat(32))).toBe('CLK1:abc');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 404 })));
+    expect(await c.pullSave('b'.repeat(32))).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('offline');
+    }));
+    expect(await c.pushSave('CLK1:test')).toBe(false);
+    expect(await c.pullSave('b'.repeat(32))).toBeNull();
+  });
+});
