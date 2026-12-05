@@ -14,7 +14,7 @@ import { createToasts } from './ui/toast';
 import { createHint } from './ui/hint';
 import { exportCode, load, save } from './save/save';
 import { cloudKey, pushSave, CLOUD_PUSH_MS } from './save/cloud';
-import { tick, tap, tapGain, runeBonus, collectRune, offlineGain } from './game/tick';
+import { tick, tap, tapGain, runeBonus, collectRune, offlineGain, runeGapFor, dropRuneChain } from './game/tick';
 import { buyMany, getBuyMode, type BuyMode } from './game/generators';
 import { buyPerk } from './game/perks';
 import { createComboIndicator } from './ui/combo';
@@ -41,6 +41,13 @@ let state = load(Date.now());
 const welcome = offlineGain(state, Date.now());
 state = tick(state, Date.now());
 setMuted(state.settings.muted === true);
+// Интервал рун диктует игра: цепочка комбо даёт частые руны, пропуск сбрасывает цепочку
+scene.setRuneTiming(
+  () => runeGapFor(state, Date.now()),
+  () => {
+    state = dropRuneChain(state);
+  }
+);
 
 // Короткая вибрация на Android; iOS её просто игнорирует
 function buzz(pattern: number | number[]): void {
@@ -221,6 +228,7 @@ bindInput(scene.canvas, (x, y) => {
   if (rune) {
     const bonus = runeBonus(state);
     state = collectRune(state, Date.now());
+    scene.scheduleRune(); // следующая руна: 10–20 с в цепочке, иначе редкая
     playRune();
     buzz(20);
     scene.bonusFeedback(rune.x, rune.y, '+' + formatNumber(bonus));

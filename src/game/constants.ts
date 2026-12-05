@@ -36,3 +36,8 @@ export const WELCOME_MIN_MS = 60_000;
 export const COMBO_WINDOW_MS = 30_000;
 export const COMBO_MAX = 5;
 export const COMBO_BONUS = 0.25; // +25% к бонусу руны за каждый уровень комбо
+// Интервалы появления руны: обычный редкий и частый внутри цепочки комбо (аудит 3.1)
+export const RUNE_GAP_MIN_MS = 75_000;
+export const RUNE_GAP_MAX_MS = 150_000;
+export const RUNE_CHAIN_MIN_MS = 10_000;
+export const RUNE_CHAIN_MAX_MS = 20_000;

@@ -1,3 +1,4 @@
+import { RUNE_GAP_MIN_MS, RUNE_GAP_MAX_MS } from '../game/constants';
 import * as THREE from 'three';
 import { createPost, GLOW_LAYER, type Quality } from './post';
 import { createOrientationGuard } from '../ui/orientation';
@@ -347,8 +348,6 @@ export function createScene(): SceneApi {
   const RUNE_LIFE_MS = 11000;
   const RUNE_SIZE_PX = IS_MOBILE ? 64 : 72;
   const RUNE_HIT_PX = 52;
-  const RUNE_GAP_MIN_MS = 75000;
-  const RUNE_GAP_MAX_MS = 150000;
   const runeCanvas = document.createElement('canvas');
   runeCanvas.width = 128;
   runeCanvas.height = 128;
@@ -375,6 +374,12 @@ export function createScene(): SceneApi {
   let runeActive = false;
   let runeBornAt = 0;
   let runeNextAt = performance.now() + 40000 + Math.random() * 30000;
+  let runeGap: () => [number, number] = () => [RUNE_GAP_MIN_MS, RUNE_GAP_MAX_MS];
+  let runeMiss: () => void = () => {};
+  function scheduleNextRune(now: number): void {
+    const [min, max] = runeGap();
+    runeNextAt = now + min + Math.random() * (max - min);
+  }
   let runeDir = 1;
   let runeYFrac = 0.5;
   let runePhase = 0;
@@ -394,8 +399,9 @@ export function createScene(): SceneApi {
     if (t >= 1) {
       runeActive = false;
       runeMesh.visible = false;
-      runeNextAt = now + RUNE_GAP_MIN_MS + Math.random() * (RUNE_GAP_MAX_MS - RUNE_GAP_MIN_MS);
-      return;
+      runeMiss(); // пропуск руны сбрасывает цепочку
+      scheduleNextRune(now);
+    return;
     }
     const span = w + 120;
     const x = runeDir > 0 ? -w / 2 - 60 + span * t : w / 2 + 60 - span * t;
@@ -415,9 +421,8 @@ export function createScene(): SceneApi {
     const dx = x - w / 2 - runeMesh.position.x;
     const dy = h / 2 - y - runeMesh.position.y;
     if (dx * dx + dy * dy > RUNE_HIT_PX * RUNE_HIT_PX) return null;
-    runeActive = false;
+        runeActive = false;
     runeMesh.visible = false;
-    runeNextAt = performance.now() + RUNE_GAP_MIN_MS + Math.random() * (RUNE_GAP_MAX_MS - RUNE_GAP_MIN_MS);
     return { x: runeMesh.position.x + w / 2, y: h / 2 - runeMesh.position.y };
   }
 
@@ -701,5 +706,12 @@ export function createScene(): SceneApi {
     ascendFeedback,
     relayout: () => resize(true),
     render,
+    setRuneTiming(gap, onMiss) {
+    runeGap = gap;
+    runeMiss = onMiss;
+    },
+     scheduleRune() {
+     scheduleNextRune(performance.now());
+    },
   };
 }

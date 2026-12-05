@@ -1,5 +1,6 @@
 import { createOrientationGuard } from '../ui/orientation';
 import type { SceneApi } from './scene-types';
+import { RUNE_GAP_MIN_MS, RUNE_GAP_MAX_MS } from '../game/constants';
 
 const GOLD = '#d4af3a';
 const FONT_FAMILY = '"UnifrakturMaguntia", Georgia, serif';
@@ -14,8 +15,6 @@ const SHAKE_MS = 120;
 const EMBER_COUNT = 12;
 
 const RUNE_LIFE_MS = 11000;
-const RUNE_GAP_MIN_MS = 75000;
-const RUNE_GAP_MAX_MS = 150000;
 const RUNE_HIT_PX = 52;
 
 function sheetFraction(): number {
@@ -113,6 +112,12 @@ export function createFlatScene(): SceneApi {
   let runeActive = false;
   let runeBornAt = 0;
   let runeNextAt = performance.now() + 40000 + Math.random() * 30000;
+  let runeGap: () => [number, number] = () => [RUNE_GAP_MIN_MS, RUNE_GAP_MAX_MS];
+  let runeMiss: () => void = () => {};
+  function scheduleNextRune(now: number): void {
+  const [min, max] = runeGap();
+  runeNextAt = now + min + Math.random() * (max - min);
+}
   let runeDir = 1;
   let runeYFrac = 0.5;
   let runePhase = 0;
@@ -225,8 +230,9 @@ export function createFlatScene(): SceneApi {
     const t = (now - runeBornAt) / RUNE_LIFE_MS;
     if (t >= 1) {
       runeActive = false;
-      runeNextAt = now + RUNE_GAP_MIN_MS + Math.random() * (RUNE_GAP_MAX_MS - RUNE_GAP_MIN_MS);
-      return;
+      runeMiss();
+      scheduleNextRune(now);
+    return;
     }
     const span = w + 120;
     runeX = runeDir > 0 ? -60 + span * t : w + 60 - span * t;
@@ -239,7 +245,6 @@ export function createFlatScene(): SceneApi {
     const dy = y - runeY;
     if (dx * dx + dy * dy > RUNE_HIT_PX * RUNE_HIT_PX) return null;
     runeActive = false;
-    runeNextAt = performance.now() + RUNE_GAP_MIN_MS + Math.random() * (RUNE_GAP_MAX_MS - RUNE_GAP_MIN_MS);
     return { x: runeX, y: runeY };
   }
 
@@ -431,5 +436,12 @@ export function createFlatScene(): SceneApi {
     ascendFeedback,
     relayout,
     render,
+    setRuneTiming(gap, onMiss) {
+      runeGap = gap;
+      runeMiss = onMiss;
+    },
+     scheduleRune() {
+     scheduleNextRune(performance.now());
+    },
   };
 }

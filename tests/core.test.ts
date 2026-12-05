@@ -35,7 +35,7 @@ import {
   runeBonusSeconds,
   startGold,
 } from '../src/game/perks';
-import { tick, offlineGain, tapGain, tap, runeBonus, collectRune } from '../src/game/tick';
+import { tick, offlineGain, tapGain, tap, runeBonus, collectRune, runeGapFor, dropRuneChain } from '../src/game/tick';
 import { ACHIEVEMENTS, achievementMultiplier, checkAchievements } from '../src/game/achievements';
 import { save, load, exportCode, importCode } from '../src/save/save';
 import { SAVE_VERSION, OFFLINE_CAP_MS } from '../src/game/constants';
@@ -553,4 +553,23 @@ describe('комбо рун', () => {
     const got = collectRune(st, 15000);
     expect(got.comboCount).toBe(5);
   });
+  it('в активной цепочке следующая руна идёт через 10–20 с', () => {
+  const st = newState(0);
+  st.comboCount = 1;
+  st.comboLastAt = 1000;
+  expect(runeGapFor(st, 15000)).toEqual([10000, 20000]);
+});
+it('после истечения окна – редкий интервал 75–150 с', () => {
+  const st = newState(0);
+  st.comboCount = 3;
+  st.comboLastAt = 1000;
+  expect(runeGapFor(st, 32000)).toEqual([75000, 150000]);
+});
+it('пропуск руны сбрасывает цепочку', () => {
+  const st = newState(0);
+  st.comboCount = 4;
+  const after = dropRuneChain(st);
+  expect(after.comboCount).toBe(0);
+  expect(dropRuneChain(after)).toBe(after);
+});
 });

@@ -1,5 +1,6 @@
-// Общий контракт сцены: и WebGL-версия, и запасная 2D обязаны его соблюдать.
-// Вынесен в отдельный файл, чтобы scene.ts и flat.ts не ссылались друг на друга по кругу.
+// Контракт сцены: Three.js и 2D-запас реализуют его одинаково.
+// setRuneTiming отдаёт управление интервалом рун игре (аудит 3.1),
+// scheduleRune планировать следующую руну после поимки.
 export interface SceneApi {
   canvas: HTMLCanvasElement;
   setNumber(text: string): void;
@@ -11,4 +12,6 @@ export interface SceneApi {
   ascendFeedback(): void;
   relayout(): void;
   render(): void;
+  setRuneTiming(gap: () => [number, number], onMiss: () => void): void;
+  scheduleRune(): void;
 }

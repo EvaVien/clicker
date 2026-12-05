@@ -1,8 +1,9 @@
 import Decimal from 'break_infinity.js';
-import { CRIT_MULT, TAP_GOLD, RUNE_MIN_BONUS, OFFLINE_CAP_MS, COMBO_WINDOW_MS, COMBO_MAX, COMBO_BONUS } from './constants';
+import { CRIT_MULT, TAP_GOLD, RUNE_MIN_BONUS, OFFLINE_CAP_MS, COMBO_WINDOW_MS, COMBO_MAX, COMBO_BONUS, RUNE_GAP_MIN_MS, RUNE_GAP_MAX_MS, RUNE_CHAIN_MIN_MS, RUNE_CHAIN_MAX_MS } from './constants';
 import { incomePerSec } from './generators';
 import { tapMultiplier, offlineMultiplier, tapIncomeFraction, runeBonusSeconds } from './perks';
 import type { GameState } from './state';
+
 
 // Пауза длиннее секунды считается оффлайном и получает множитель перка.
 // Обычные тики по 100 мс этот порог не проходят — доход в игре не меняется.
@@ -74,6 +75,18 @@ export function runeBonus(state: GameState): Decimal {
 // Множитель комбо рун: ×1 при 0-1, ×1.25 при 2, ×1.5 при 3, ×1.75 при 4, ×2 при 5
 export function comboMultiplier(count: number): number {
   return 1 + COMBO_BONUS * Math.max(0, count - 1);
+}
+
+// Интервал до следующей руны: в активной цепочке комбо — 10–20 с, иначе редкие 75–150 с
+export function runeGapFor(state: GameState, now: number): [number, number] {
+  const inChain =
+    (state.comboCount ?? 0) >= 1 && now - (state.comboLastAt ?? 0) < COMBO_WINDOW_MS;
+  return inChain ? [RUNE_CHAIN_MIN_MS, RUNE_CHAIN_MAX_MS] : [RUNE_GAP_MIN_MS, RUNE_GAP_MAX_MS];
+}
+
+// Пропуск руны сбрасывает цепочку — каждая следующая руна снова редкая
+export function dropRuneChain(state: GameState): GameState {
+  return (state.comboCount ?? 0) > 0 ? { ...state, comboCount: 0 } : state;
 }
 
 export function collectRune(state: GameState, now: number): GameState {
