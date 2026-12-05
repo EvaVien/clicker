@@ -9,12 +9,11 @@ import {
   purchaseCount,
   getBuyMode,
   incomePerSec,
-  unitIncome,
   milestoneInfo,
   isRevealed,
 } from '../game/generators';
 import { pendingEssence, nextEssenceAt, prestigeMultiplier } from '../game/prestige';
-import { achievementMultiplier } from '../game/achievements';
+import { TRAIT_META, tiersFor, traitText } from '../game/traits';
 import { formatNumber, formatRate, formatDuration } from '../game/format';
 import { runeSvg, tierTints } from './icons';
 
@@ -22,7 +21,7 @@ interface Handlers {
   onBuy: (id: string) => boolean;
   onAscend: () => void;
   onSetBuyMode: (mode: BuyMode) => void;
-  onReveal: (id: string, name: string) => void; // ступень только что открылась
+  onReveal: (id: string, name: string) => void;
 }
 
 interface RowParts {
@@ -32,6 +31,7 @@ interface RowParts {
   mult: HTMLElement;
   gain: HTMLElement;
   note: HTMLElement;
+  trait: HTMLElement;
   cost: HTMLElement;
   qty: HTMLElement;
   bar: HTMLElement;
@@ -80,10 +80,13 @@ function buildRow(id: string, className: string): RowParts {
   const mult = span('gen-mult', '×2');
   mult.hidden = true;
   top.append(name, mult);
+
   const info = span('gen-info');
   const gain = span('gen-gain');
   const note = span('gen-note');
-  info.append(gain, note);
+  const trait = span('gen-note');
+  info.append(gain, note, trait);
+
   const bar = span('gen-bar');
   const barFill = span('gen-bar-fill');
   bar.appendChild(barFill);
@@ -96,7 +99,7 @@ function buildRow(id: string, className: string): RowParts {
   buy.append(cost, qty);
 
   button.append(medal, main, buy);
-  return { button, name, count, mult, gain, note, cost, qty, bar, barFill };
+  return { button, name, count, mult, gain, note, trait, cost, qty, bar, barFill };
 }
 
 export function createGeneratorList(handlers: Handlers) {
@@ -124,6 +127,7 @@ export function createGeneratorList(handlers: Handlers) {
   incomeBox.append(span('gen-income-label', 'Доход'));
   const incomeEl = span('gen-income', '0.0/с');
   incomeBox.appendChild(incomeEl);
+
   const buyRow = document.createElement('div');
   buyRow.className = 'gen-buy-row';
   buyRow.setAttribute('role', 'group');
@@ -154,12 +158,9 @@ export function createGeneratorList(handlers: Handlers) {
   });
   document.body.appendChild(root);
 
-  // Открытие ступени — награда. Первый проход только запоминает уже открытые,
-  // чтобы загрузка сейва не взорвалась тостами; дальше каждый переход празднуем.
   const everRevealed = new Set<string>();
   let revealWatchReady = false;
 
-  // Шторка: тянем за ручку вверх — разворачивается, вниз или тап — сворачивается
   let expanded = false;
   function setExpanded(value: boolean): void {
     if (expanded === value) return;
@@ -287,9 +288,7 @@ export function createGeneratorList(handlers: Handlers) {
     setText(incomeEl, formatRate(incomePerSec(state)) + '/с');
     setBuyButtons(mode);
     updatePrestige(state);
-    // Общий множитель один на весь список: эссенция и достижения
-    const globalMult =
-      prestigeMultiplier(state.essence) * achievementMultiplier(state.achievements.length);
+
     const newlyRevealed: string[] = [];
     let teaserShown = false;
     for (const row of rows) {
@@ -316,21 +315,25 @@ export function createGeneratorList(handlers: Handlers) {
         const need = price(id, 0).mul(REVEAL_FRACTION);
         setText(row.gain, 'Сокрыто');
         setText(row.note, '· откроется при ' + formatNumber(need));
+        setText(row.trait, '');
         setText(row.cost, formatNumber(price(id, 0)));
         row.bar.hidden = false;
         setBar(row.barFill, state.totalAllTime.div(need).toNumber());
         continue;
       }
+
       const count = purchaseCount(state, id, mode);
       const cost = bulkPrice(id, owned, count);
       const affordable = state.gold.gte(cost);
       const milestone = milestoneInfo(owned);
-      // Прирост считаем только по этой ступени: доход остальных не меняется.
-      // Вехи, эссенция и достижения учтены — результат тот же, что при полном пересчёте.
-      const delta = unitIncome(id, owned + count)
-        .mul(owned + count)
-        .sub(unitIncome(id, owned).mul(owned))
-        .mul(globalMult);
+      const tiers = tiersFor(owned);
+
+      // Прирост считаем полным пересчётом: черты, вехи, эссенция и достижения учтены точно.
+      const delta = incomePerSec({
+        ...state,
+        generators: { ...state.generators, [id]: owned + count },
+      }).sub(incomePerSec(state));
+
       row.button.hidden = false;
       row.button.classList.remove('teaser');
       row.button.classList.toggle('locked', !affordable);
@@ -350,13 +353,19 @@ export function createGeneratorList(handlers: Handlers) {
       } else {
         setText(row.note, '· не хватает ' + formatNumber(cost.sub(state.gold)));
       }
+      setText(
+        row.trait,
+        tiers > 0
+          ? TRAIT_META[id].name + ' · ' + traitText(id, tiers)
+          : TRAIT_META[id].name + ' · откроется при 25 шт.'
+      );
       setText(row.cost, formatNumber(cost));
       setText(row.qty, '×' + count);
       row.qty.hidden = mode === 1;
       row.bar.hidden = false;
       setBar(row.barFill, affordable ? milestone.fraction : state.gold.div(cost).toNumber());
     }
-    // Одна новая ступень — праздник; несколько сразу (загрузка кода) — тихая синхронизация.
+
     if (newlyRevealed.length === 1) {
       const id = newlyRevealed[0] ?? '';
       const row = rows.find((item) => item.def.id === id);

@@ -1,5 +1,6 @@
 // Автотесты ядра «Пепельного Круга». Запуск: npm test
 // Тесты лежат вне src — в сборку игры не попадают и на неё не влияют.
+import { tiersFor, critTraitChance } from '../src/game/traits';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import Decimal from 'break_infinity.js';
 import { newState } from '../src/game/state';
@@ -572,4 +573,57 @@ it('пропуск руны сбрасывает цепочку', () => {
   expect(after.comboCount).toBe(0);
   expect(dropRuneChain(after)).toBe(after);
 });
+});
+
+describe('черты ступеней', () => {
+  it('пороги черт: 25 / 100 / 300', () => {
+    expect(tiersFor(24)).toBe(0);
+    expect(tiersFor(25)).toBe(1);
+    expect(tiersFor(99)).toBe(1);
+    expect(tiersFor(100)).toBe(2);
+    expect(tiersFor(299)).toBe(2);
+    expect(tiersFor(300)).toBe(3);
+  });
+  it('изгнанник усиливает тап', () => {
+    const st = newState(0);
+    st.generators = { exile: 25 };
+    expect(tapGain(st).toNumber()).toBeCloseTo(1.15, 6);
+  });
+  it('старатель усиливает ранние ступени', () => {
+    const st = newState(0);
+    st.generators = { exile: 10, digger: 25 };
+    const expected = unitIncome('exile', 10).mul(10).add(unitIncome('digger', 25).mul(25)).mul(1.3);
+    expect(incomePerSec(st).toNumber()).toBeCloseTo(expected.toNumber(), 6);
+  });
+  it('сердце пепла даёт глобальный множитель', () => {
+    const st = newState(0);
+    st.generators = { exile: 10, heart: 25 };
+    const expected = unitIncome('exile', 10).mul(10).add(unitIncome('heart', 25).mul(25)).mul(1.15);
+    expect(incomePerSec(st).toNumber()).toBeCloseTo(expected.toNumber(), 6);
+  });
+  it('разлом считает зрелые соседние ступени', () => {
+    const st = newState(0);
+    st.generators = { exile: 25, digger: 25, rift: 25 };
+    const early = unitIncome('exile', 25).mul(25).add(unitIncome('digger', 25).mul(25)).mul(1.3);
+    const riftPart = unitIncome('rift', 25).mul(25);
+    const expected = early.add(riftPart).mul(1.04);
+    expect(incomePerSec(st).toNumber()).toBeCloseTo(expected.toNumber(), 6);
+  });
+  it('хранилище усиливает оффлайн', () => {
+    const st = newState(0);
+    st.generators = { digger: 10, vault: 25 };
+    const r = offlineGain(st, 3 * 3600_000);
+    expect(r.gain.toNumber()).toBeCloseTo(incomePerSec(st).toNumber() * 10800 * 1.2, 3);
+  });
+  it('рунный круг усиливает руны', () => {
+    const st = newState(0);
+    st.generators = { digger: 20, circle: 25 };
+    expect(runeBonus(st).toNumber()).toBeCloseTo(incomePerSec(st).toNumber() * 45 * 1.12, 6);
+  });
+  it('алтарь добавляет шанс крита', () => {
+    const st = newState(0);
+    expect(critTraitChance(st)).toBeCloseTo(0.1, 6);
+    st.generators = { altar: 25 };
+    expect(critTraitChance(st)).toBeCloseTo(0.13, 6);
+  });
 });

@@ -21,7 +21,8 @@ import { createComboIndicator } from './ui/combo';
 import { ascend, pendingEssence } from './game/prestige';
 import { checkAchievements } from './game/achievements';
 import { formatNumber, formatDuration } from './game/format';
-import { CRIT_MULT, CRIT_CHANCE, SAVE_INTERVAL_MS, OFFLINE_CAP_MS, WELCOME_MIN_MS } from './game/constants';
+import { CRIT_MULT, SAVE_INTERVAL_MS, OFFLINE_CAP_MS, WELCOME_MIN_MS } from './game/constants';
+import { critTraitChance } from './game/traits';
 
 const LIST_UPDATE_MS = 250;
 // Доход считается по настоящим часам, поэтому тик не нужен каждый кадр: 10 раз в секунду хватает
@@ -235,7 +236,7 @@ bindInput(scene.canvas, (x, y) => {
     updateNumber(true);
     return;
   }
-  const crit = Math.random() < CRIT_CHANCE;
+  const crit = Math.random() < critTraitChance(state);
   playTap(crit);
   if (crit) buzz(12);
   state = tap(state, crit);
