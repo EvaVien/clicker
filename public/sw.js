@@ -1,7 +1,7 @@
 // Офлайн-оболочка игры. HTML берём из сети (чтобы видеть новые версии),
 // хешированные файлы — из кэша (они неизменяемые). Игра полностью клиентская:
 // после первого захода сеть ей не нужна.
-const VERSION = 'ashen-v1';
+const VERSION = 'ashen-v2';
 const SHELL = VERSION + '-shell';
 const ASSETS = VERSION + '-assets';
 const PRECACHE = [
@@ -67,23 +67,38 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Файлы игры: сначала кэш, при промахе — сеть и запись в кэш
+  // Хешированные файлы сборки (/assets/…) неизменяемы: сначала кэш
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      (async () => {
+        const assets = await caches.open(ASSETS);
+        const hit = await assets.match(request);
+        if (hit) return hit;
+        try {
+          const fresh = await fetch(request);
+          if (fresh.ok && fresh.type === 'basic') {
+            await assets.put(request, fresh.clone());
+            await trim(assets);
+          }
+          return fresh;
+        } catch {
+          return Response.error();
+        }
+      })()
+    );
+    return;
+  }
+
+  // Остальное (манифест, иконки, og.png) может меняться: сначала сеть, кэш только при её отсутствии
   event.respondWith(
     (async () => {
-      const assets = await caches.open(ASSETS);
-      const hit = await assets.match(request);
-      if (hit) return hit;
+      const shell = await caches.open(SHELL);
       try {
         const fresh = await fetch(request);
-        if (fresh.ok && fresh.type === 'basic') {
-          await assets.put(request, fresh.clone());
-          await trim(assets);
-        }
+        if (fresh.ok && fresh.type === 'basic') await shell.put(request, fresh.clone());
         return fresh;
       } catch {
-        const shell = await caches.open(SHELL);
-        const cached = await shell.match(request);
-        return cached || Response.error();
+        return (await shell.match(request)) || Response.error();
       }
     })()
   );

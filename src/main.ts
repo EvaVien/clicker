@@ -12,8 +12,8 @@ import { createPerksPanel } from './ui/perks';
 import { createConfirm } from './ui/confirm';
 import { createToasts } from './ui/toast';
 import { createHint } from './ui/hint';
-import { exportCode, load, save } from './save/save';
-import { cloudKey, pushSave, CLOUD_PUSH_MS } from './save/cloud';
+import { exportCode, load, save, syncFingerprint } from './save/save';
+import { cloudKey, syncSave, CLOUD_PUSH_MS } from './save/cloud';
 import { tick, tap, tapGain, runeBonus, collectRune, offlineGain, runeGapFor, dropRuneChain } from './game/tick';
 import { buyMany, getBuyMode, type BuyMode } from './game/generators';
 import { buyPerk } from './game/perks';
@@ -111,7 +111,7 @@ function setBuyMode(mode: BuyMode): void {
 function pushCloud(keepalive = false): void {
   if (cloudKey() === null) return;
   if (state.totalAllTime.lte(0) && state.stats.taps === 0) return;
-  void pushSave(exportCode(state), keepalive);
+  void syncSave(exportCode(state), syncFingerprint(state), keepalive);
 }
 
 function requestAscend(): void {
