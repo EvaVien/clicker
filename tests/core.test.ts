@@ -403,8 +403,10 @@ describe('сейв', () => {
     };
     const back = importCode('CLK1:' + btoa(JSON.stringify(old)));
     expect(back).not.toBeNull();
-    expect(back!.v).toBe(6);
+    expect(back!.v).toBe(7);
     expect(back!.perks).toEqual({});
+    expect(back!.comboCount).toBe(0);
+    expect(back!.comboLastAt).toBe(0);
   });
 
   it('цепочка миграций v1 → v6 не теряет золото', () => {
@@ -516,5 +518,39 @@ describe('облачный сейв', () => {
     }));
     expect(await c.pushSave('CLK1:test')).toBe(false);
     expect(await c.pullSave('b'.repeat(32))).toBeNull();
+  });
+}); 
+
+describe('комбо рун', () => {
+  it('первая руна начинает комбо с ×1', () => {
+    const st = newState(0);
+    st.generators = { digger: 20 };
+    const got = collectRune(st, 1000);
+    expect(got.comboCount).toBe(1);
+    expect(got.comboLastAt).toBe(1000);
+  });
+  it('вторая руна в окне 30 с даёт ×1.25', () => {
+    const st = newState(0);
+    st.generators = { digger: 20 };
+    st.comboCount = 1;
+    st.comboLastAt = 1000;
+    const got = collectRune(st, 15000); // 15 секунд спустя
+    expect(got.comboCount).toBe(2);
+  });
+  it('руна после истечения окна сбрасывает комбо до 1', () => {
+    const st = newState(0);
+    st.generators = { digger: 20 };
+    st.comboCount = 3;
+    st.comboLastAt = 1000;
+    const got = collectRune(st, 32000); // 31 секунда спустя
+    expect(got.comboCount).toBe(1);
+  });
+  it('комбо не растёт выше максимума', () => {
+    const st = newState(0);
+    st.generators = { digger: 20 };
+    st.comboCount = 5;
+    st.comboLastAt = 1000;
+    const got = collectRune(st, 15000);
+    expect(got.comboCount).toBe(5);
   });
 });

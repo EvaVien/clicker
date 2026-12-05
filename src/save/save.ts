@@ -23,6 +23,8 @@ totalThisRun: state.totalThisRun.toString(),
 essence: state.essence,
 ascensions: state.ascensions,
 perks: state.perks,
+comboCount: state.comboCount ?? 0,
+comboLastAt: state.comboLastAt ?? 0,
 stats: state.stats,
 achievements: state.achievements,
 lastUpdate: state.lastUpdate,
@@ -58,6 +60,9 @@ data = { ...data, v: 5, achievements: [] };
 }
 if (data.v === 5) {
 data = { ...data, v: 6, perks: {} };
+}
+if (data.v === 6) {
+  data = { ...data, v: 7, comboCount: 0, comboLastAt: 0 };
 }
 return data.v === SAVE_VERSION ? data : null;
 }
@@ -142,6 +147,8 @@ totalThisRun,
 essence: cleanCount(raw.essence),
 ascensions: cleanCount(raw.ascensions),
 perks: cleanPerks(raw.perks),
+comboCount: cleanCount(raw.comboCount),
+comboLastAt: typeof raw.comboLastAt === 'number' && Number.isFinite(raw.comboLastAt) ? raw.comboLastAt : 0,
 stats: cleanStats(raw.stats),
 achievements: cleanAchievements(raw.achievements),
 lastUpdate,

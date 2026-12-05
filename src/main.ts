@@ -17,6 +17,7 @@ import { cloudKey, pushSave, CLOUD_PUSH_MS } from './save/cloud';
 import { tick, tap, tapGain, runeBonus, collectRune, offlineGain } from './game/tick';
 import { buyMany, getBuyMode, type BuyMode } from './game/generators';
 import { buyPerk } from './game/perks';
+import { createComboIndicator } from './ui/combo';
 import { ascend, pendingEssence } from './game/prestige';
 import { checkAchievements } from './game/achievements';
 import { formatNumber, formatDuration } from './game/format';
@@ -33,6 +34,7 @@ const scene = createScene();
 const confirmDialog = createConfirm();
 const toasts = createToasts();
 const hint = createHint();
+const combo = createComboIndicator();
 
 let state = load(Date.now());
 // Оффлайн-итог запоминаем ДО тика: тик начислит золото и сдвинет lastUpdate
@@ -77,6 +79,7 @@ function refreshChrome(): void {
   list.update(state);
   hud.update(state);
   perksPanel.update(state);
+  combo.update(state, Date.now());
   hint.update(state);
   updateNumber(true);
 }
@@ -217,7 +220,7 @@ bindInput(scene.canvas, (x, y) => {
   const rune = scene.runeHit(x, y);
   if (rune) {
     const bonus = runeBonus(state);
-    state = collectRune(state);
+    state = collectRune(state, Date.now());
     playRune();
     buzz(20);
     scene.bonusFeedback(rune.x, rune.y, '+' + formatNumber(bonus));

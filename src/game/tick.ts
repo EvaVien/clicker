@@ -1,5 +1,5 @@
 import Decimal from 'break_infinity.js';
-import { CRIT_MULT, TAP_GOLD, RUNE_MIN_BONUS, OFFLINE_CAP_MS } from './constants';
+import { CRIT_MULT, TAP_GOLD, RUNE_MIN_BONUS, OFFLINE_CAP_MS, COMBO_WINDOW_MS, COMBO_MAX, COMBO_BONUS } from './constants';
 import { incomePerSec } from './generators';
 import { tapMultiplier, offlineMultiplier, tapIncomeFraction, runeBonusSeconds } from './perks';
 import type { GameState } from './state';
@@ -67,16 +67,27 @@ export function tap(state: GameState, crit = false): GameState {
 export function runeBonus(state: GameState): Decimal {
   const fromIncome = incomePerSec(state).mul(runeBonusSeconds(state.perks));
   const min = new Decimal(RUNE_MIN_BONUS);
-  return fromIncome.gt(min) ? fromIncome : min;
+  const base = fromIncome.gt(min) ? fromIncome : min;
+  return base.mul(comboMultiplier(state.comboCount ?? 0));
 }
 
-export function collectRune(state: GameState): GameState {
+// Множитель комбо рун: ×1 при 0-1, ×1.25 при 2, ×1.5 при 3, ×1.75 при 4, ×2 при 5
+export function comboMultiplier(count: number): number {
+  return 1 + COMBO_BONUS * Math.max(0, count - 1);
+}
+
+export function collectRune(state: GameState, now: number): GameState {
   const gain = runeBonus(state);
+  const lastAt = state.comboLastAt ?? 0;
+  const inWindow = lastAt > 0 && (now - lastAt) < COMBO_WINDOW_MS;
+  const newCount = inWindow ? (state.comboCount ?? 0) + 1 : 1;
   return {
     ...state,
     gold: state.gold.add(gain),
     totalAllTime: state.totalAllTime.add(gain),
     totalThisRun: state.totalThisRun.add(gain),
     stats: { ...state.stats, runes: state.stats.runes + 1 },
+    comboCount: Math.min(COMBO_MAX, newCount),
+    comboLastAt: now,
   };
 }

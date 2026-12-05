@@ -1,4 +1,4 @@
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const SAVE_INTERVAL_MS = 10_000;
 export const PRICE_GROWTH = 1.15;
 export const TAP_GOLD = 1;
@@ -32,3 +32,7 @@ export const ACHIEVEMENT_BONUS = 0.02;
 export const OFFLINE_CAP_MS = 12 * 60 * 60 * 1000;
 // Экран «С возвращением» показываем, если тебя не было хотя бы минуту
 export const WELCOME_MIN_MS = 60_000;
+// Комбо рун: окно в мс, максимум уровней, бонус за уровень
+export const COMBO_WINDOW_MS = 30_000;
+export const COMBO_MAX = 5;
+export const COMBO_BONUS = 0.25; // +25% к бонусу руны за каждый уровень комбо
