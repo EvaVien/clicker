@@ -23,6 +23,8 @@ export const GENERATORS: GeneratorDef[] = [
   { id: 'obelisk', name: 'Обелиск', baseCost: 330_000_000, baseIncome: 44_000 },
   { id: 'rift', name: 'Разлом', baseCost: 5_100_000_000, baseIncome: 260_000 },
   { id: 'abyss', name: 'Бездна', baseCost: 75_000_000_000, baseIncome: 1_600_000 },
+  { id: 'necropolis', name: 'Некрополь', baseCost: 1_100_000_000_000, baseIncome: 10_000_000 },
+  { id: 'heart', name: 'Сердце пепла', baseCost: 16_500_000_000_000, baseIncome: 62_000_000 },
 ];
 
 function getDef(id: string): GeneratorDef {

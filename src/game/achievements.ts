@@ -51,7 +51,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'essence-25', name: 'Четверть сотни эссенции', desc: 'Накопить 25 эссенции', test: (s) => s.essence >= 25 },
   { id: 'essence-100', name: 'Сотня эссенции', desc: 'Накопить 100 эссенции за все вознесения', test: (s) => s.essence >= 100 },
   { id: 'perk-10', name: 'Древо в цвету', desc: '10 уровней в древе эссенции', test: (s) => perkLevels(s) >= 10 },
-  { id: 'all-gens', name: 'Полный круг', desc: 'Купить все 10 ступеней', test: (s) => ownedCounts(s).every((n) => n > 0) },
+  { id: 'all-gens', name: 'Полный круг', desc: 'Купить все 12 ступеней', test: (s) => ownedCounts(s).every((n) => n > 0) },
   { id: 'time-1h', name: 'Час у круга', desc: 'Провести час в игре (без оффлайна)', test: (s) => s.stats.playMs >= 3600000 },
   { id: 'time-10h', name: 'Десять часов у круга', desc: 'Провести 10 часов в игре (без оффлайна)', test: (s) => s.stats.playMs >= 36000000 },
   { id: 'gold-1e6', name: 'Миллион в пепле', desc: 'Собрать 1.00M золота за всё время', test: (s) => s.totalAllTime.gte(1e6) },

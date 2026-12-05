@@ -59,7 +59,7 @@ function progressFor(id: string, s: GameState): { fraction: number; label: strin
     case 'essence-25': return pair(s.essence, 25);
     case 'essence-100': return pair(s.essence, 100);
     case 'perk-10': return pair(Object.values(s.perks).reduce((a, b) => a + b, 0), 10);
-    case 'all-gens': return pair(kinds, 10);
+    case 'all-gens': return pair(kinds, GENERATORS.length);
     case 'time-1h': return {
       fraction: s.stats.playMs / 3600000,
       label: formatDuration(Math.min(s.stats.playMs, 3600000)) + ' / 1 ч',

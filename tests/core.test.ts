@@ -448,9 +448,18 @@ describe('сейв', () => {
 });
 
 describe('список ступеней', () => {
-  it('10 ступеней, id не повторяются', () => {
-    // При добавлении 11–12 тиров это число обновляется осознанно, вместе с балансом.
-    expect(GENERATORS.length).toBe(10);
+  it('12 ступеней, id не повторяются', () => {
+    // При добавлении новых тиров это число обновляется осознанно, вместе с балансом.
+    expect(GENERATORS.length).toBe(12);
     expect(new Set(GENERATORS.map((g) => g.id)).size).toBe(GENERATORS.length);
+  });
+
+  it('каждая следующая ступень дороже и доходнее предыдущей', () => {
+    for (let i = 1; i < GENERATORS.length; i++) {
+      const prev = GENERATORS[i - 1]!;
+      const next = GENERATORS[i]!;
+      expect(next.baseCost).toBeGreaterThan(prev.baseCost);
+      expect(next.baseIncome).toBeGreaterThan(prev.baseIncome);
+    }
   });
 });

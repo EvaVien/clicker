@@ -12,10 +12,12 @@ const RUNES: Record<string, Segment[]> = {
   obelisk: [[8, 3, 8, 21], [8, 3, 16, 9], [16, 9, 8, 15]],
   rift: [[12, 3, 12, 21], [12, 12, 5, 5], [12, 12, 19, 5]],
   abyss: [[12, 3, 18, 9], [18, 9, 12, 15], [12, 15, 6, 9], [6, 9, 12, 3], [12, 15, 7, 21], [12, 15, 17, 21]],
+  necropolis: [[7, 3, 7, 21], [17, 3, 17, 21], [7, 9, 17, 15]],
+  heart: [[16, 3, 8, 10], [8, 10, 16, 14], [16, 14, 8, 21]],
   prestige: [[6, 5, 6, 19], [18, 5, 18, 19], [6, 5, 18, 19], [18, 5, 6, 19]],
 };
 
-// Цвет ступени: холодный пепел внизу → жар, лёд и бездна наверху
+// Цвет ступени: холодный пепел внизу → жар, лёд, безда и добела вверху
 const TIER_COLORS: Record<string, string> = {
   exile: '#8fa0bd',
   digger: '#c98f4e',
@@ -27,6 +29,8 @@ const TIER_COLORS: Record<string, string> = {
   obelisk: '#b98cff',
   rift: '#ff5fa2',
   abyss: '#e0453a',
+  necropolis: '#9be8c9',
+  heart: '#ffe9b0',
   prestige: '#b98cff',
 };
 
@@ -63,12 +67,10 @@ export function runeSvg(id: string, size = 22): string {
 }
 
 const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9H4z"/>';
-
 export const SOUND_ON_SVG = svg(
   20,
   SPEAKER + '<path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/>'
 );
-
 export const SOUND_OFF_SVG = svg(20, SPEAKER + '<path d="M17 9.5l4 5M21 9.5l-4 5"/>');
 
 export const GEAR_SVG = svg(
