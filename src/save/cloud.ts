@@ -1,12 +1,19 @@
 // Облачный сейв: ключ хранится локально, сам сейв — код CLK1 на воркере clicker-save.
 const CLOUD_KEY = 'poeclicker.cloud';
+const REV_KEY = 'poeclicker.cloud.rev';
 // Адрес отдельного воркера (код в worker/save.js). Имя clicker-save задано в Cloudflare.
 const ENDPOINT = 'https://clicker-save.evavien03.workers.dev/save/';
-export const CLOUD_PUSH_MS = 5 * 60_000; // раз в 5 минут: ~288 записей в день из 1000 бесплатных
+// Бесплатный KV даёт 1000 записей в сутки на ВЕСЬ аккаунт, поэтому шлём редко и только при изменениях
+export const CLOUD_PUSH_MS = 15 * 60_000;
 const TIMEOUT_MS = 8000;
+const RETRY_DELAYS_MS = [1500, 6000]; // паузы между повторами при сбое сети или сервера
+export type CloudError = 'network' | 'conflict' | 'rejected' | 'server' | null;
 
 let lastPushAt = 0;
 let lastPushOk = false;
+let lastError: CloudError = null;
+let lastFingerprint: string | null = null;
+let inFlight: Promise<boolean> | null = null;
 
 export function isValidKey(key: string): boolean {
   return /^[0-9a-f]{32}$/.test(key);
@@ -21,10 +28,28 @@ export function cloudKey(): string | null {
   }
 }
 
+function readRev(key: string): number {
+  try {
+    const n = Number(localStorage.getItem(`${REV_KEY}:${key}`));
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeRev(key: string, rev: number): void {
+  try {
+    localStorage.setItem(`${REV_KEY}:${key}`, String(rev));
+  } catch {
+    // без ревизии отправка продолжит работать, просто без защиты от перезаписи
+  }
+}
+
 export function linkCloud(key: string): boolean {
   if (!isValidKey(key)) return false;
   try {
     localStorage.setItem(CLOUD_KEY, key);
+    lastFingerprint = null;
     return true;
   } catch {
     return false;
@@ -33,10 +58,13 @@ export function linkCloud(key: string): boolean {
 
 export function unlinkCloud(): void {
   try {
+    const key = localStorage.getItem(CLOUD_KEY);
+    if (key !== null) localStorage.removeItem(`${REV_KEY}:${key}`);
     localStorage.removeItem(CLOUD_KEY);
   } catch {
     // localStorage недоступен — ничего страшного
   }
+  lastFingerprint = null;
 }
 
 export function enableCloud(): string | null {
@@ -58,18 +86,69 @@ async function request(url: string, init?: RequestInit): Promise<Response | null
   }
 }
 
-export async function pushSave(code: string, keepalive = false): Promise<boolean> {
-  const key = cloudKey();
-  if (key === null) return false;
+async function putOnce(
+  key: string,
+  code: string,
+  keepalive: boolean
+): Promise<{ ok: boolean; retry: boolean }> {
   const res = await request(ENDPOINT + key, {
     method: 'PUT',
-    headers: { 'Content-Type': 'text/plain' },
+    headers: { 'Content-Type': 'text/plain', 'If-Match': String(readRev(key)) },
     body: code,
     keepalive,
   });
   lastPushAt = Date.now();
-  lastPushOk = res !== null && res.ok;
-  return lastPushOk;
+  if (res !== null && res.ok) {
+    const data = (await res.json().catch(() => null)) as { rev?: number } | null;
+    if (data && typeof data.rev === 'number') writeRev(key, data.rev);
+    lastPushOk = true;
+    lastError = null;
+    return { ok: true, retry: false };
+  }
+  lastPushOk = false;
+  if (res === null) {
+    lastError = 'network';
+    return { ok: false, retry: true };
+  }
+  if (res.status === 409) {
+    lastError = 'conflict';
+    return { ok: false, retry: false };
+  }
+  if (res.status >= 500) {
+    lastError = 'server';
+    return { ok: false, retry: true };
+  }
+  lastError = 'rejected';
+  return { ok: false, retry: false };
+}
+
+export async function pushSave(code: string, keepalive = false): Promise<boolean> {
+  const key = cloudKey();
+  if (key === null) return false;
+  return (await putOnce(key, code, keepalive)).ok;
+}
+
+export function syncSave(code: string, fingerprint: string, keepalive = false): Promise<boolean> {
+  const key = cloudKey();
+  if (key === null) return Promise.resolve(false);
+  if (fingerprint === lastFingerprint) return Promise.resolve(true);
+  if (inFlight) return inFlight;
+  inFlight = (async () => {
+    const delays = keepalive ? [] : RETRY_DELAYS_MS;
+    for (let attempt = 0; ; attempt++) {
+      const result = await putOnce(key, code, keepalive);
+      if (result.ok) {
+        lastFingerprint = fingerprint;
+        return true;
+      }
+      const delay = delays[attempt];
+      if (!result.retry || delay === undefined) return false;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  })().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
 }
 
 export async function pullSave(key: string): Promise<string | null> {
@@ -77,9 +156,26 @@ export async function pullSave(key: string): Promise<string | null> {
   const res = await request(ENDPOINT + key);
   if (res === null || !res.ok) return null;
   const text = await res.text();
-  return text.startsWith('CLK1:') ? text : null;
+  if (!text.startsWith('CLK1:')) return null;
+  const rev = Number(res.headers.get('X-Rev'));
+  if (Number.isFinite(rev) && rev >= 0) writeRev(key, rev);
+  return text;
 }
 
-export function cloudStatus(): { linked: boolean; lastPushAt: number; lastPushOk: boolean } {
-  return { linked: cloudKey() !== null, lastPushAt, lastPushOk };
+export async function deleteCloud(): Promise<boolean> {
+  const key = cloudKey();
+  if (key === null) return false;
+  const res = await request(ENDPOINT + key, { method: 'DELETE' });
+  if (res === null || !res.ok) return false;
+  unlinkCloud();
+  return true;
+}
+
+export function cloudStatus(): {
+  linked: boolean;
+  lastPushAt: number;
+  lastPushOk: boolean;
+  lastError: CloudError;
+} {
+  return { linked: cloudKey() !== null, lastPushAt, lastPushOk, lastError };
 }
