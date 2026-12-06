@@ -1,0 +1,17 @@
+# Конфигурация воркера clicker-save.
+# Продакшен-код на 2026-12-06 совпадает с save.js в этом каталоге.
+# Деплой в продакшен выполняется вручную из дашборда Cloudflare.
+# Автодеплой из git включается отдельно: Workers → clicker-save → Settings → Git Integration.
+
+name = "clicker-save"
+main = "save.js"
+compatibility_date = "2026-12-06"
+
+# Account ID: дашборд Cloudflare, адресная строка dash.cloudflare.com/<32 символа>
+# или Workers & Pages → обзор → правая колонка «Account ID». Заполнить перед wrangler deploy.
+account_id = "2c639a6a07148aae5f35049614cd9343"
+
+# KV namespace ID взят из дашборда: Storage & databases → KV → clicker-saves → Instance details.
+[[kv_namespaces]]
+binding = "SAVES"
+id = "5925c3d5a7e94759817f6786b0e16f90"
