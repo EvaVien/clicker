@@ -12,7 +12,7 @@ import { createPerksPanel } from './ui/perks';
 import { createConfirm } from './ui/confirm';
 import { createToasts } from './ui/toast';
 import { createHint } from './ui/hint';
-import { exportCode, load, save, syncFingerprint } from './save/save';
+import { exportCode, load, save, syncFingerprint, forceBackup } from './save/save';
 import { cloudKey, syncSave, CLOUD_PUSH_MS } from './save/cloud';
 import { tick, tap, tapGain, runeBonus, collectRune, offlineGain, runeGapFor, dropRuneChain } from './game/tick';
 import { buyMany, getBuyMode, type BuyMode } from './game/generators';
@@ -143,6 +143,7 @@ const settings = createSettings({
   onToggleSound: toggleSound,
   confirm: confirmDialog.ask,
   onImport: (imported) => {
+    forceBackup(); // копия текущего прогресса ДО замены (FND-007)
     state = tick(imported, Date.now());
     setMuted(state.settings.muted === true);
     shown = '';

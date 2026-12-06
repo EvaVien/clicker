@@ -42,17 +42,24 @@ function serialize(state: GameState): string {
   });
 }
 
-function rotateBackups(): void {
-  const now = Date.now();
-  if (now - lastBackupAt < BACKUP_EVERY_MS) return;
-  lastBackupAt = now;
-  const current = localStorage.getItem(SAVE_KEY);
-  if (current === null || parseSave(current) === null) return;
-  for (let slot = BACKUP_SLOTS; slot > 1; slot--) {
-    const older = localStorage.getItem(`${SAVE_KEY}.bak${slot - 1}`);
-    if (older !== null) localStorage.setItem(`${SAVE_KEY}.bak${slot}`, older);
+export function forceBackup(): void {
+  lastBackupAt = Date.now();
+  try {
+    const current = localStorage.getItem(SAVE_KEY);
+    if (current === null || parseSave(current) === null) return;
+    for (let slot = BACKUP_SLOTS; slot > 1; slot--) {
+      const older = localStorage.getItem(`${SAVE_KEY}.bak${slot - 1}`);
+      if (older !== null) localStorage.setItem(`${SAVE_KEY}.bak${slot}`, older);
+    }
+    localStorage.setItem(`${SAVE_KEY}.bak1`, current);
+  } catch {
+    // копии не обязательны
   }
-  localStorage.setItem(`${SAVE_KEY}.bak1`, current);
+}
+
+function rotateBackups(): void {
+  if (Date.now() - lastBackupAt < BACKUP_EVERY_MS) return;
+  forceBackup();
 }
 
 export function save(state: GameState): void {
@@ -264,16 +271,32 @@ export function restoreBackup(slot: number): GameState | null {
   }
 }
 
+// Каноническая сериализация: порядок ключей не влияет на отпечаток (FND-004).
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  const obj = value as Record<string, unknown>;
+  return '{' + Object.keys(obj).sort()
+    .map((k) => JSON.stringify(k) + ':' + canonical(obj[k]))
+    .join(',') + '}';
+}
+
+// В отпечаток входят все сохраняемые поля прогресса, включая золото и статистику.
+// Не входят: v (константа схемы) и lastUpdate (метка времени, не прогресс).
 export function syncFingerprint(state: GameState): string {
-  return JSON.stringify([
-    state.generators,
-    state.essence,
-    state.ascensions,
-    state.perks,
-    state.upgrades,
-    state.comboCount,
-    state.achievements,
-    state.settings,
-    Math.floor(Date.now() / 3_600_000),
-  ]);
+  return canonical({
+    gold: state.gold.toString(),
+    totalAllTime: state.totalAllTime.toString(),
+    totalThisRun: state.totalThisRun.toString(),
+    generators: state.generators,
+    essence: state.essence,
+    ascensions: state.ascensions,
+    perks: state.perks,
+    upgrades: [...state.upgrades].sort(),
+    comboCount: state.comboCount,
+    comboLastAt: state.comboLastAt,
+    stats: state.stats,
+    achievements: [...state.achievements].sort(),
+    settings: state.settings,
+  });
 }
